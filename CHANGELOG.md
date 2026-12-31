@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.1.1 (2026-12-31)
+- Moved NPC approach action into the **vanilla unarmed RMB interaction menu** via native `hudPromptFor` (`INPUT_CONTEXT_Y`), showing live chance `Approach (XX%)` / `Подкатить (XX%)`; `J` remains as a fallback hotkey (disabled during OStimGTA scenes).
+- Removed the redundant floating `[J]` prompt from the HUD.
+- Fixed HUD & Heart visibility: hidden automatically during loading, fades, pause menu, map, phone, cutscenes, character switch, death, shop menus, and other overlays via ViceHook `gameState()` (`VH_STATE_*`).
+
 ## v1.1.0 (2026-12-31)
 - Added instant **RU / EN interface language switcher** in `Settings -> Controls` (`[General] language=ru|en` in `PulseArousal.ini`).
 - Translates all menu tabs, headers, setting rows, HUD statuses, hints, spark/initiative cards, approaching banner, notifications, and overhead markers in real time.

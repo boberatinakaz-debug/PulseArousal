@@ -480,8 +480,8 @@ fn row_hint(rt: &Runtime, lang: Language) -> &'static str {
                     ),
                     2 => tr(
                         lang,
-                        "Нажмите Enter и выберите новую клавишу подката к NPC (Esc — отмена).",
-                        "Press Enter then choose a new NPC approach key (Esc to cancel).",
+                        "Основной подкат — через ПКМ на NPC (без оружия). Здесь задаётся резервная клавиша (Esc — отмена).",
+                        "Primary approach uses vanilla RMB NPC focus (unarmed). Rebind fallback hotkey here (Esc to cancel).",
                     ),
                     _ => tr(
                         lang,
@@ -942,19 +942,18 @@ pub(crate) fn render_hud(rt: &mut Runtime, real_sec: f64) {
     draw_overhead_markers(rt, real_sec, lang);
     let in_ostim = ostim_in_scene(rt);
     let hk = ActorKey::Hero(rt.active_hero);
-    let (mode, partner_calls_enabled, approach_vk, peak_fx_enabled, show_pct, init_min_arousal, show_hero_hud) =
+    let (mode, partner_calls_enabled, peak_fx_enabled, show_pct, init_min_arousal, show_hero_hud) =
         with_core(|c| {
             (
                 c.engine.config.hero_hud_mode,
                 c.engine.config.partner_calls_enabled,
-                c.engine.config.approach_vk,
                 c.engine.config.peak_fx_enabled,
                 c.engine.config.hero_hud_show_percent,
                 c.engine.config.npc_initiative_min_arousal,
                 c.engine.should_show_hud(hk, real_sec, rt.menu_open),
             )
         })
-        .unwrap_or((DisplayMode::Off, false, 0x4A, true, true, 88.0, false));
+        .unwrap_or((DisplayMode::Off, false, true, true, 88.0, false));
 
     let hero_info = with_core(|c| {
         c.engine.get_state(hk).map(|st| {
@@ -1230,35 +1229,6 @@ pub(crate) fn render_hud(rt: &mut Runtime, real_sec: f64) {
                 draw_panel(cx, cy, cw, ch, 0.006, 0x0D111CE0, (col & 0xFFFFFF00) | 0x88);
                 rect(cx + 0.005, cy + 0.006, 0.0028, ch - 0.012, col);
                 text_f(msg, cx + 0.013, cy + 0.006, 0.012, COL_TEXT, 0, FONT_UI);
-            }
-        } else if let Some(nk) = rt.focus_npc.key {
-            if rt.focus_npc.distance <= 4.5 && rt.focus_npc.entity.valid() {
-                let ak = key_name(approach_vk);
-                let cd_left = rt.approach_cooldowns.get(&nk).map(|&u| (u - real_sec).max(0.0)).unwrap_or(0.0);
-                let (hint, col) = if cd_left > 0.0 {
-                    (
-                        match lang {
-                            Language::Ru => format!("[{ak}] Отказ ({cd_left:.0}с)"),
-                            Language::En => format!("[{ak}] Cooldown ({cd_left:.0}s)"),
-                        },
-                        COL_TEXT_MUTED,
-                    )
-                } else {
-                    (
-                        match lang {
-                            Language::Ru => format!("[{ak}] Подкатить ({})", sex_label(rt.focus_npc.sex, lang)),
-                            Language::En => format!("[{ak}] Approach ({})", sex_label(rt.focus_npc.sex, lang)),
-                        },
-                        0xFF8FBFFF,
-                    )
-                };
-                let cw = (text_w(&hint, 0.012, FONT_HEAD) + 0.024).max(0.138);
-                let ch = 0.026;
-                let cx = right_edge - cw;
-                let cy = stack_y - ch;
-                draw_panel(cx, cy, cw, ch, 0.006, 0x0D111CD4, (col & 0xFFFFFF00) | 0x66);
-                rect(cx + 0.005, cy + 0.006, 0.0026, ch - 0.012, col);
-                text_f(&hint, cx + 0.013, cy + 0.006, 0.012, COL_TEXT, 0, FONT_HEAD);
             }
         }
     }
@@ -1936,7 +1906,7 @@ pub(crate) fn render_menu(rt: &Runtime, clock: &str) {
                     let menu_kv = if rt.waiting_rebind_target == 1 { wait_txt.to_string() } else { key_name(cfg.menu_vk) };
                     let app_kv = if rt.waiting_rebind_target == 2 { wait_txt.to_string() } else { key_name(cfg.approach_vk) };
                     draw_menu_row(ix, base + r_gap, iw, r_h, rt.cursor == 2, tr(lang, "Клавиша открытия меню", "Menu toggle key"), RowRight::Action(&menu_kv), lang);
-                    draw_menu_row(ix, base + r_gap * 2.0, iw, r_h, rt.cursor == 3, tr(lang, "Клавиша подката к NPC", "NPC approach key"), RowRight::Action(&app_kv), lang);
+                    draw_menu_row(ix, base + r_gap * 2.0, iw, r_h, rt.cursor == 3, tr(lang, "Подкат: резерв. клавиша (осн. ПКМ)", "Approach: fallback key (main: RMB)"), RowRight::Action(&app_kv), lang);
                     draw_menu_row(ix, base + r_gap * 3.0, iw, r_h, rt.cursor == 4, tr(lang, "Сохранить PulseArousal.ini сейчас", "Save PulseArousal.ini now"), RowRight::Action(tr(lang, "СОХРАНИТЬ", "SAVE")), lang);
                 }
             }

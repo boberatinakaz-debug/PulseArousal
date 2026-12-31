@@ -40,6 +40,20 @@ const VH_BLOCK_KEYBOARD: u32 = 1;
 const VH_BLOCK_PAD_NAV: u32 = 2;
 const VH_BLOCK_MOUSE: u32 = 4;
 const INPUT_PHONE: u32 = 0x4CF871D0;
+const INPUT_CONTEXT_Y: u32 = 0xD51B784F; // Контекстная кнопка взаимодействия (не конфликтует с A/B/X)
+const VH_STATE_BLOCK_HUD_MASK: u32 = 1u32 // LOADING
+    | 2u32 // FADED_OUT
+    | 4u32 // FADING
+    | 8u32 // MAP
+    | 16u32 // PAUSE_MENU
+    | 32u32 // PAUSED
+    | 64u32 // SWITCHING
+    | 128u32 // CUTSCENE
+    | 256u32 // DEAD
+    | 512u32 // SHOP_MENU
+    | 1024u32 // PHONE
+    | 2048u32 // MENU
+    | 0x8000_0000u32; // NOT_READY
 
 const BONE_SKEL_HEAD: i32 = 0x5226; // SKEL_HEAD (21030) в GTA VI
 
@@ -280,6 +294,7 @@ struct CleanupHandles {
     stamina_modified: bool,
     active_approach_ped: Entity,
     active_flirt_peds: [Entity; 2],
+    vanilla_prompt_handle: i32,
 }
 
 #[derive(Clone)]
@@ -385,6 +400,9 @@ pub(crate) struct Runtime {
     pending_ostim_start: Option<Entity>,
     pub(crate) last_stamina_mult: f32,
     last_stamina_ped: Entity,
+    vanilla_prompt_handle: i32,
+    vanilla_prompt_label: String,
+    vanilla_prompt_target: Option<(Entity, ActorKey, Sex)>,
 }
 
 pub(crate) struct HeldNpc {
@@ -1506,61 +1524,25 @@ fn handle_key(rt: &mut Runtime, vk: u32, clock: &str, now_game_min: f64, real_se
         }
     }
 
-    // Хоткей подката к ближайшему NPC (по умолчанию J)
+    // Резервный хоткей подката к ближайшему NPC (по умолчанию J)
     if !rt.menu_open && vk == approach_vk {
+        if let Some((ent, nk, sex)) = rt.vanilla_prompt_target {
+            if ent.valid() && natives::ENTITY::DOES_ENTITY_EXIST(ent) {
+                try_approach_npc(rt, ent, nk, sex, real_sec, clock, "хоткей [J]");
+                return;
+            }
+        }
         if let Some(nk) = rt.focus_npc.key {
             if rt.focus_npc.distance <= 4.5 && rt.focus_npc.entity.valid() {
-                if let Some(&until) = rt.approach_cooldowns.get(&nk) {
-                    if real_sec < until {
-                        let left = (until - real_sec).ceil();
-                        let msg = format!("Недавно отказ — подожди {left:.0}с");
-                        notify(&msg);
-                        rt.last_approach_msg = Some((msg, false, real_sec + 3.0));
-                        return;
-                    }
-                }
-                let sex_s = sex_label(rt.focus_npc.sex, current_lang());
-                let Some(chance) = with_core(|c| c.engine.evaluate_approach_chance(rt.active_hero, nk, rt.last_zone)).flatten() else {
-                    let msg = "Сейчас не до подкатов (бой/розыск)".to_string();
-                    notify(&msg);
-                    push_log(rt, clock, format!("Подкат ({sex_s}) -> отказ (адреналин)"));
-                    rt.last_approach_msg = Some((msg, false, real_sec + 3.5));
-                    return;
-                };
-                let roll = quick_rand01((real_sec * 1000.0) as u64 ^ entity_key_u64(rt.focus_npc.entity) ^ 0x4A);
-                let accepted = roll < chance;
-                if accepted {
-                    let msg = format!("Согласие ({sex_s})! Шанс {:.0}% — открываю OStimGTA", chance * 100.0);
-                    notify(&msg);
-                    push_log(
-                        rt,
-                        clock,
-                        format!("Подкат ({sex_s}) -> ДА! ({:.0}%, бросок {:.0}%)", chance * 100.0, roll * 100.0),
-                    );
-                    emit_event(
-                        "pulse:approach_result",
-                        &format!(r#"{{"accepted":true,"chance":{:.2},"roll":{:.2}}}"#, chance, roll),
-                    );
-                    let npc_ent = rt.focus_npc.entity;
-                    hold_npc_for_ostim(rt, npc_ent, real_sec, clock, "подкат [J]");
-                    dismiss_spark(rt, real_sec, true);
-                    rt.last_approach_msg = Some(("Согласие! Запускаю OStimGTA...".into(), true, real_sec + 4.0));
-                    rt.pending_ostim_start = Some(npc_ent);
-                } else {
-                    rt.approach_cooldowns.insert(nk, real_sec + 60.0);
-                    let msg = format!("Отказ ({sex_s}). Шанс был {:.0}%", chance * 100.0);
-                    notify(&msg);
-                    push_log(
-                        rt,
-                        clock,
-                        format!("Подкат ({sex_s}) -> ОТКАЗ ({:.0}%, бросок {:.0}%)", chance * 100.0, roll * 100.0),
-                    );
-                    emit_event(
-                        "pulse:approach_result",
-                        &format!(r#"{{"accepted":false,"chance":{:.2},"roll":{:.2}}}"#, chance, roll),
-                    );
-                    rt.last_approach_msg = Some((msg, false, real_sec + 4.0));
-                }
+                try_approach_npc(
+                    rt,
+                    rt.focus_npc.entity,
+                    nk,
+                    rt.focus_npc.sex,
+                    real_sec,
+                    clock,
+                    "хоткей [J]",
+                );
                 return;
             }
         }
@@ -2418,6 +2400,245 @@ fn key_a_hash(k: ActorKey) -> u64 {
     }
 }
 
+fn try_approach_npc(
+    rt: &mut Runtime,
+    npc_ent: Entity,
+    nk: ActorKey,
+    npc_sex: Sex,
+    real_sec: f64,
+    clock: &str,
+    source: &str,
+) {
+    let lang = current_lang();
+    if let Some(&until) = rt.approach_cooldowns.get(&nk) {
+        if real_sec < until {
+            let left = (until - real_sec).ceil();
+            let msg = match lang {
+                Language::Ru => format!("Недавно отказ — подожди {left:.0}с"),
+                Language::En => format!("Recently declined — wait {left:.0}s"),
+            };
+            notify(&msg);
+            rt.last_approach_msg = Some((msg, false, real_sec + 3.0));
+            return;
+        }
+    }
+    let sex_s = sex_label(npc_sex, lang);
+    let Some(chance) = with_core(|c| c.engine.evaluate_approach_chance(rt.active_hero, nk, rt.last_zone)).flatten() else {
+        let msg = match lang {
+            Language::Ru => "Сейчас не до подкатов (бой/розыск)".to_string(),
+            Language::En => "Not now (combat/wanted)".to_string(),
+        };
+        notify(&msg);
+        push_log(rt, clock, format!("Подкат [{source}] ({sex_s}) -> отказ (адреналин)"));
+        rt.last_approach_msg = Some((msg, false, real_sec + 3.5));
+        return;
+    };
+    let roll = quick_rand01((real_sec * 1000.0) as u64 ^ entity_key_u64(npc_ent) ^ 0x4A);
+    let accepted = roll < chance;
+    if accepted {
+        let msg = match lang {
+            Language::Ru => format!("Согласие ({sex_s})! Шанс {:.0}% — открываю OStimGTA", chance * 100.0),
+            Language::En => format!("Accepted ({sex_s})! {:.0}% — starting OStimGTA", chance * 100.0),
+        };
+        notify(&msg);
+        push_log(
+            rt,
+            clock,
+            format!("Подкат [{source}] ({sex_s}) -> ДА! ({:.0}%, бросок {:.0}%)", chance * 100.0, roll * 100.0),
+        );
+        emit_event(
+            "pulse:approach_result",
+            &format!(r#"{{"accepted":true,"chance":{:.2},"roll":{:.2}}}"#, chance, roll),
+        );
+        hold_npc_for_ostim(rt, npc_ent, real_sec, clock, source);
+        dismiss_spark(rt, real_sec, true);
+        let ok_banner = match lang {
+            Language::Ru => "Согласие! Запускаю OStimGTA...".to_string(),
+            Language::En => "Accepted! Starting OStimGTA...".to_string(),
+        };
+        rt.last_approach_msg = Some((ok_banner, true, real_sec + 4.0));
+        rt.pending_ostim_start = Some(npc_ent);
+    } else {
+        rt.approach_cooldowns.insert(nk, real_sec + 60.0);
+        let msg = match lang {
+            Language::Ru => format!("Отказ ({sex_s}). Шанс был {:.0}%", chance * 100.0),
+            Language::En => format!("Declined ({sex_s}). Chance was {:.0}%", chance * 100.0),
+        };
+        notify(&msg);
+        push_log(
+            rt,
+            clock,
+            format!("Подкат [{source}] ({sex_s}) -> ОТКАЗ ({:.0}%, бросок {:.0}%)", chance * 100.0, roll * 100.0),
+        );
+        emit_event(
+            "pulse:approach_result",
+            &format!(r#"{{"accepted":false,"chance":{:.2},"roll":{:.2}}}"#, chance, roll),
+        );
+        rt.last_approach_msg = Some((msg, false, real_sec + 4.0));
+    }
+}
+
+pub(crate) fn is_gameplay_hud_visible() -> bool {
+    let mut known: u32 = 0;
+    let state = unsafe { sys::gameState(&mut known) };
+    if (state & VH_STATE_BLOCK_HUD_MASK) != 0 {
+        return false;
+    }
+    if natives::CAM::IS_SCREEN_FADED_OUT() || natives::CAM::IS_SCREEN_FADING_OUT() {
+        return false;
+    }
+    let player = natives::PLAYER::PLAYER_PED_ID();
+    if !player.valid() || natives::ENTITY::IS_ENTITY_DEAD(player) {
+        return false;
+    }
+    true
+}
+
+fn clear_vanilla_prompt(rt: &mut Runtime) {
+    if rt.vanilla_prompt_handle != 0 {
+        unsafe { sys::hudPromptDelete(rt.vanilla_prompt_handle) };
+        rt.vanilla_prompt_handle = 0;
+        rt.vanilla_prompt_label.clear();
+        if let Some(mtx) = CLEANUP_STATE.get() {
+            if let Ok(mut ch) = mtx.lock() {
+                ch.vanilla_prompt_handle = 0;
+            }
+        }
+    }
+    rt.vanilla_prompt_target = None;
+}
+
+fn get_vanilla_interaction_target(player: Entity, ppos: Vector3) -> Option<(Entity, ActorKey, Sex, f32)> {
+    let player_idx = natives::PLAYER::GET_PLAYER_INDEX();
+    if natives::WEAPON::IS_PED_ARMED(player, 7) || natives::PLAYER::IS_PLAYER_FREE_AIMING(player_idx) {
+        return None;
+    }
+    let mut target = Entity::default();
+    let got = natives::PLAYER::GET_PLAYER_INTERACTION_TARGET_ENTITY(
+        player_idx,
+        &mut target as *mut Entity as u64,
+        true,
+        true,
+    );
+    if !got || !target.valid() {
+        target = Entity::default();
+        let got2 = natives::PLAYER::GET_PLAYER_TARGET_ENTITY(
+            player_idx,
+            &mut target as *mut Entity as u64,
+        );
+        if !got2 || !target.valid() {
+            return None;
+        }
+    }
+    if target == player || !natives::ENTITY::DOES_ENTITY_EXIST(target) {
+        return None;
+    }
+    if natives::ENTITY::IS_ENTITY_DEAD(target)
+        || natives::PED::IS_PED_DEAD_OR_DYING(target, true)
+        || !natives::PED::IS_PED_HUMAN(target)
+    {
+        return None;
+    }
+    let pos = natives::ENTITY::GET_ENTITY_COORDS(target, true);
+    let d = dist3(ppos, pos);
+    if d > 6.0 {
+        return None;
+    }
+    let sex = if natives::PED::IS_PED_MALE(target) {
+        Sex::Male
+    } else {
+        Sex::Female
+    };
+    let key = ActorKey::Npc(entity_key_u64(target));
+    Some((target, key, sex, d))
+}
+
+fn tick_vanilla_approach_prompt(
+    rt: &mut Runtime,
+    player: Entity,
+    ctx: &WorldContext,
+    in_combat: bool,
+    wanted: bool,
+    real_sec: f64,
+    clock: &str,
+) {
+    if rt.menu_open
+        || ostim_in_scene(rt)
+        || in_combat
+        || wanted
+        || !is_gameplay_hud_visible()
+        || rt.spark_npc_key.is_some()
+        || rt.held_npc.is_some()
+    {
+        clear_vanilla_prompt(rt);
+        return;
+    }
+
+    let ppos = natives::ENTITY::GET_ENTITY_COORDS(player, true);
+    let Some((target, nk, sex, _dist)) = get_vanilla_interaction_target(player, ppos) else {
+        clear_vanilla_prompt(rt);
+        return;
+    };
+
+    // Гарантируем, что сфокусированный NPC зарегистрирован в ядре до расчёта шанса
+    let id = entity_key_u64(target);
+    let chance = with_core_mut(|c| {
+        c.engine.ensure_npc(id, ActorMeta::adult_human(sex), ctx);
+        c.engine.evaluate_approach_chance(rt.active_hero, nk, rt.last_zone)
+    })
+    .flatten();
+
+    let Some(chance_val) = chance else {
+        clear_vanilla_prompt(rt);
+        return;
+    };
+
+    // На кулдауне кнопку не показываем, чтобы не засорять ванильное меню
+    if let Some(&until) = rt.approach_cooldowns.get(&nk) {
+        if real_sec < until {
+            clear_vanilla_prompt(rt);
+            return;
+        }
+    }
+
+    rt.vanilla_prompt_target = Some((target, nk, sex));
+    let lang = current_lang();
+    let pct_bucket = ((chance_val * 100.0) / 5.0).round() as i32 * 5;
+    let label = match lang {
+        Language::Ru => format!("Подкатить ({pct_bucket}%)"),
+        Language::En => format!("Approach ({pct_bucket}%)"),
+    };
+
+    if rt.vanilla_prompt_handle != 0 && unsafe { sys::hudPromptShown(rt.vanilla_prompt_handle) } == 0 {
+        rt.vanilla_prompt_handle = 0;
+        rt.vanilla_prompt_label.clear();
+    }
+
+    if rt.vanilla_prompt_handle == 0 || rt.vanilla_prompt_label != label {
+        if rt.vanilla_prompt_handle != 0 {
+            unsafe { sys::hudPromptDelete(rt.vanilla_prompt_handle) };
+            rt.vanilla_prompt_handle = 0;
+        }
+        let c_label = cstr(&label);
+        let h = unsafe { sys::hudPromptFor(c_label.as_ptr(), INPUT_CONTEXT_Y) };
+        if h != 0 {
+            rt.vanilla_prompt_handle = h;
+            rt.vanilla_prompt_label = label;
+            if let Some(mtx) = CLEANUP_STATE.get() {
+                if let Ok(mut ch) = mtx.lock() {
+                    ch.vanilla_prompt_handle = h;
+                }
+            }
+        }
+        return;
+    }
+
+    if unsafe { sys::hudPromptPressed(rt.vanilla_prompt_handle) } != 0 {
+        clear_vanilla_prompt(rt);
+        try_approach_npc(rt, target, nk, sex, real_sec, clock, "ПКМ");
+    }
+}
+
 fn check_mutual_spark(rt: &mut Runtime, player: Entity, clock: &str, real_sec: f64) {
     if rt.menu_open
         || ostim_in_scene(rt)
@@ -3195,6 +3416,9 @@ fn plugin_main() {
         pending_ostim_start: None,
         last_stamina_mult: 1.0,
         last_stamina_ped: Entity::default(),
+        vanilla_prompt_handle: 0,
+        vanilla_prompt_label: String::new(),
+        vanilla_prompt_target: None,
     };
 
     let menu_vk = with_core(|c| c.engine.config.menu_vk).unwrap_or(0xDD);
@@ -3216,6 +3440,9 @@ fn plugin_main() {
             ch.state_path = state_path;
         }
     }
+
+    // Инициализируем отслеживание телефона для корректного VH_STATE_PHONE в gameState()
+    let _ = unsafe { sys::phoneScreenOpen() };
 
     let state_note = if restored_hero.is_some() { " | состояние загружено" } else { "" };
     push_log(&mut rt, &init_clock, format!("Pulse v1.1 (API v1) загружен! Меню: {kn}{state_note}"));
@@ -3386,6 +3613,7 @@ fn plugin_main() {
             }
 
             tick_held_npc(&mut rt, player, real_sec, &clock);
+            tick_vanilla_approach_prompt(&mut rt, player, &ctx, in_combat, wanted, real_sec, &clock);
             tick_approaching_npc(&mut rt, player, in_combat, wanted, real_sec, &clock);
             check_mutual_spark(&mut rt, player, &clock, real_sec);
             tick_spark_focus(&mut rt, player, in_combat, wanted, real_sec, &clock);
@@ -3439,7 +3667,9 @@ fn plugin_main() {
             }
         }
 
-        render_hud(&mut rt, real_sec);
+        if !rt.menu_open && is_gameplay_hud_visible() {
+            render_hud(&mut rt, real_sec);
+        }
         if rt.menu_open {
             render_menu(&rt, &clock);
         }
@@ -3511,6 +3741,10 @@ unsafe extern "C" fn on_unload() {
                     *ped = Entity::default();
                 }
             }
+            if ch.vanilla_prompt_handle != 0 {
+                sys::hudPromptDelete(ch.vanilla_prompt_handle);
+                ch.vanilla_prompt_handle = 0;
+            }
         }
     }
     if !state_path.is_empty() {
@@ -3529,7 +3763,7 @@ pub unsafe extern "system" fn DllMain(module: HMODULE, reason: u32, _: *mut c_vo
         1 => {
             MODULE_PTR.store(module, Ordering::Relaxed);
             let _ = KEY_QUEUE.set(Mutex::new(VecDeque::new()));
-            let _ = CLEANUP_STATE.set(Mutex::new(CleanupHandles { claim_id: 0, owner_id: 0, ostim_sub_id: 0, ostim_sub_id2: 0, bus_sub_ids: Vec::new(), state_path: String::new(), heart_tex: -1, last_stamina_ped: Entity::default(), stamina_modified: false, active_approach_ped: Entity::default(), active_flirt_peds: [Entity::default(); 2] }));
+            let _ = CLEANUP_STATE.set(Mutex::new(CleanupHandles { claim_id: 0, owner_id: 0, ostim_sub_id: 0, ostim_sub_id2: 0, bus_sub_ids: Vec::new(), state_path: String::new(), heart_tex: -1, last_stamina_ped: Entity::default(), stamina_modified: false, active_approach_ped: Entity::default(), active_flirt_peds: [Entity::default(); 2], vanilla_prompt_handle: 0 }));
             sys::scriptRegister(module, Some(script_entry));
             sys::keyboardHandlerRegister(Some(on_key));
             sys::unloadHandlerRegister(module, Some(on_unload));
