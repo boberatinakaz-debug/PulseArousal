@@ -1,0 +1,11 @@
+[package]
+name = "pulse_arousal"
+version = "1.0.0"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+pulse_core = { path = "../core" }
+vicehook = { path = "../../../_sdk/vicehook/sdk/rust/vicehook" }
