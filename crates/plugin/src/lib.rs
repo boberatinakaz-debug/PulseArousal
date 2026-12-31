@@ -3218,8 +3218,8 @@ fn plugin_main() {
     }
 
     let state_note = if restored_hero.is_some() { " | состояние загружено" } else { "" };
-    push_log(&mut rt, &init_clock, format!("Pulse v1.0 (API v1) загружен! Меню: {kn}{state_note}"));
-    notify(&format!("Pulse v1.0 загружен! Меню: {kn}"));
+    push_log(&mut rt, &init_clock, format!("Pulse v1.1 (API v1) загружен! Меню: {kn}{state_note}"));
+    notify(&format!("Pulse v1.1 загружен! Меню: {kn}"));
 
     loop {
         let real_sec = rt.start_instant.elapsed().as_secs_f64();

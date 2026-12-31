@@ -1,4 +1,4 @@
-# Pulse Arousal (v1.0.0)
+# Pulse Arousal (v1.1.0)
 
 > **Язык:** [**English (README.md)**](README.md) | **Русский**
 
@@ -9,14 +9,14 @@
 ## Скачивание и установка (для игроков)
 
 > **НЕ нажимайте "Code -> Download ZIP"** — это скачает только исходный код.
-> Перейдите в **[Releases](https://github.com/boberatinakaz-debug/PulseArousal/releases/latest)** и скачайте готовый архив **`PulseArousal_v1.0.0.zip`**.
+> Перейдите в **[Releases](https://github.com/boberatinakaz-debug/PulseArousal/releases/latest)** и скачайте готовый архив **`PulseArousal_v1.1.0.zip`**.
 
 ### Требования
 - **ViceHook 0.33.0+**
 - *(Опционально, рекомендуется)* **OStimGTA v5.8.0.3+** — прямая C-ABI интеграция в реальном времени (определяется автоматически; на старых версиях работает резервное чтение лога).
 
 ### Установка
-1. Скачайте **`PulseArousal_v1.0.0.zip`** из раздела **[Releases](https://github.com/boberatinakaz-debug/PulseArousal/releases/latest)**.
+1. Скачайте **`PulseArousal_v1.1.0.zip`** из раздела **[Releases](https://github.com/boberatinakaz-debug/PulseArousal/releases/latest)**.
 2. Распакуйте папку **`mods/`** (`PulseArousal.asi` и `PulseArousal.ini`) в папку `mods/` вашей игры.
 3. Запустите игру и нажмите **`Ъ`** (EN: **`]`**), чтобы открыть меню Pulse.
 4. *(При обновлении со старого `ViceArousal`)*: удалите `ViceArousal.asi` из `mods/`. Старые `ViceArousal.ini` и `ViceArousal_state.ini` подхватятся автоматически.

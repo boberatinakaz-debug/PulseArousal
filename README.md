@@ -1,4 +1,4 @@
-# Pulse Arousal (v1.0.0)
+# Pulse Arousal (v1.1.0)
 
 > **Language:** **English** | [**Русский (README.ru.md)**](README.ru.md)
 
@@ -9,14 +9,14 @@ Open arousal & physiology framework for **Grand Theft Auto VI** (**ViceHook**). 
 ## Download & Install (For Players)
 
 > **Do NOT click "Code -> Download ZIP"** — that only downloads source code.
-> Go to **[Releases](https://github.com/boberatinakaz-debug/PulseArousal/releases/latest)** and download **`PulseArousal_v1.0.0.zip`**.
+> Go to **[Releases](https://github.com/boberatinakaz-debug/PulseArousal/releases/latest)** and download **`PulseArousal_v1.1.0.zip`**.
 
 ### Requirements
 - **ViceHook 0.33.0+**
 - *(Optional, recommended)* **OStimGTA v5.8.0.3+** — full real-time C-ABI integration (auto-detected; fallback log reader on older versions).
 
 ### Installation
-1. Download **`PulseArousal_v1.0.0.zip`** from **[Releases](https://github.com/boberatinakaz-debug/PulseArousal/releases/latest)**.
+1. Download **`PulseArousal_v1.1.0.zip`** from **[Releases](https://github.com/boberatinakaz-debug/PulseArousal/releases/latest)**.
 2. Extract the **`mods/`** folder (`PulseArousal.asi` and `PulseArousal.ini`) into your game's `mods/` directory.
 3. Launch the game and press **`]`** (RU: **`Ъ`**) to open the Pulse menu.
 4. *(Upgrading from old `ViceArousal`)*: delete `ViceArousal.asi` from `mods/`. Existing `ViceArousal.ini` and `ViceArousal_state.ini` are imported automatically.

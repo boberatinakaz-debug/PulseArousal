@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.1.0 (2026-12-31)
+- Added instant **RU / EN interface language switcher** in `Settings -> Controls` (`[General] language=ru|en` in `PulseArousal.ini`).
+- Translates all menu tabs, headers, setting rows, HUD statuses, hints, spark/initiative cards, approaching banner, notifications, and overhead markers in real time.
+- Kept the 6-tab layout clean with **Log** as strictly the last tab (`Overview -> Heroes -> Settings -> NPC -> Debug -> Log`).
+- Added Russian documentation (`README.ru.md`) alongside English `README.md`.
+
 ## v1.0.0 (2026-12-31)
 - Full rebrand to **Pulse** ecosystem (`PulseArousal.asi`, `PulseArousal_GetExternalApi`, `pulse:*`).
 - Balance v1.0 mathematical tuning (growth rates, zone stimuli, taper, Afterglow, approach chance, libido cycle).
