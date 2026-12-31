@@ -1,12 +1,13 @@
 use crate::public_api::{with_core, with_core_mut};
 use crate::{
-    cycle_display, cycle_zone_opt, display_label_ru, dist3, ensure_heart_texture, hero_name, key_name,
-    ostim_bridge, ostim_in_scene, other_hero_name, push_log, read_cam_basis, save_config, sex_label,
-    spawn_aroused_npc, spawn_flirt_pair_debug, spawn_test_npc_named, stage_color, try_world_to_screen,
-    wrap_idx, zone_label_opt, NpcFlirtPhase, Runtime, CLEANUP_STATE, FEMALE_SPAWNS, MALE_SPAWNS,
+    current_lang, cycle_display, cycle_zone_opt, display_label, dist3, ensure_heart_texture, hero_name,
+    key_name, ostim_bridge, ostim_in_scene, other_hero_name, push_log, read_cam_basis, save_config,
+    sex_label, spawn_aroused_npc, spawn_flirt_pair_debug, spawn_test_npc_named, stage_color,
+    try_world_to_screen, wrap_idx, zone_label_opt, NpcFlirtPhase, Runtime, CLEANUP_STATE, FEMALE_SPAWNS,
+    MALE_SPAWNS,
 };
 use std::ffi::CString;
-use pulse_core::{ActorKey, AgeGroup, DisplayMode, HeroId, IdleMode, Sex};
+use pulse_core::{ActorKey, AgeGroup, DisplayMode, HeroId, IdleMode, Language, Sex};
 use vicehook::{natives, sys, Vector3};
 
 // Встроенные шрифты ViceHook:
@@ -16,7 +17,7 @@ const FONT_HEAD: i32 = 2;
 const FONT_UI: i32 = 3;
 const FONT_LIGHT: i32 = 4;
 
-// Дизайн-токены Vice City Glassmorphism
+// Дизайн-токены Glassmorphism
 const COL_BG_TOP: u32 = 0x0C101BE8;
 const COL_BG_BOT: u32 = 0x090C14F0;
 const COL_CARD: u32 = 0x131A29D8;
@@ -37,9 +38,41 @@ const COL_BAD: u32 = 0xFF5D6EFF;
 const COL_INFO: u32 = 0x5CC8FFFF;
 const COL_TRACK: u32 = 0xFFFFFF1E;
 
-const RELEASE_PRESETS: &[(f32, &str)] = &[(0.6, "Лёгкая (0.6)"), (1.0, "Обычная (1.0)"), (1.6, "Интенс. (1.6)")];
-const TIME_PRESETS: &[(f64, &str)] = &[(60.0, "+1 час"), (360.0, "+6 часов"), (1440.0, "+24 часа")];
-const SETTINGS_CAT_NAMES: &[&str] = &["Физиология", "NPC и ИИ", "HUD и звук", "Управление"];
+const RELEASE_PRESETS_RU: &[(f32, &str)] = &[(0.6, "Лёгкая (0.6)"), (1.0, "Обычная (1.0)"), (1.6, "Интенс. (1.6)")];
+const RELEASE_PRESETS_EN: &[(f32, &str)] = &[(0.6, "Light (0.6)"), (1.0, "Normal (1.0)"), (1.6, "Intense (1.6)")];
+const TIME_PRESETS_RU: &[(f64, &str)] = &[(60.0, "+1 час"), (360.0, "+6 часов"), (1440.0, "+24 часа")];
+const TIME_PRESETS_EN: &[(f64, &str)] = &[(60.0, "+1 hour"), (360.0, "+6 hours"), (1440.0, "+24 hours")];
+const SETTINGS_CAT_NAMES_RU: &[&str] = &["Физиология", "NPC и ИИ", "HUD и звук", "Управление"];
+const SETTINGS_CAT_NAMES_EN: &[&str] = &["Physiology", "NPC & AI", "HUD & Sound", "Controls"];
+
+#[inline]
+fn tr(lang: Language, ru: &'static str, en: &'static str) -> &'static str {
+    match lang {
+        Language::Ru => ru,
+        Language::En => en,
+    }
+}
+
+fn release_presets(lang: Language) -> &'static [(f32, &'static str)] {
+    match lang {
+        Language::Ru => RELEASE_PRESETS_RU,
+        Language::En => RELEASE_PRESETS_EN,
+    }
+}
+
+fn time_presets(lang: Language) -> &'static [(f64, &'static str)] {
+    match lang {
+        Language::Ru => TIME_PRESETS_RU,
+        Language::En => TIME_PRESETS_EN,
+    }
+}
+
+fn settings_cats(lang: Language) -> &'static [&'static str] {
+    match lang {
+        Language::Ru => SETTINGS_CAT_NAMES_RU,
+        Language::En => SETTINGS_CAT_NAMES_EN,
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum MenuTab {
@@ -49,26 +82,35 @@ pub(crate) enum MenuTab {
     Npc = 3,
     Debug = 4,
     Log = 5,
+    Language = 6,
 }
 
 impl MenuTab {
-    pub(crate) const ALL: [MenuTab; 6] = [
+    pub(crate) const ALL: [MenuTab; 7] = [
         MenuTab::Overview,
         MenuTab::Heroes,
         MenuTab::Settings,
         MenuTab::Npc,
         MenuTab::Debug,
         MenuTab::Log,
+        MenuTab::Language,
     ];
 
-    pub(crate) fn title(self) -> &'static str {
-        match self {
-            MenuTab::Overview => "Обзор",
-            MenuTab::Heroes => "Герои",
-            MenuTab::Settings => "Настройки",
-            MenuTab::Npc => "NPC",
-            MenuTab::Debug => "Дебаг",
-            MenuTab::Log => "Лог",
+    pub(crate) fn title(self, lang: Language) -> &'static str {
+        match (self, lang) {
+            (MenuTab::Overview, Language::Ru) => "Обзор",
+            (MenuTab::Overview, Language::En) => "Overview",
+            (MenuTab::Heroes, Language::Ru) => "Герои",
+            (MenuTab::Heroes, Language::En) => "Heroes",
+            (MenuTab::Settings, Language::Ru) => "Настройки",
+            (MenuTab::Settings, Language::En) => "Settings",
+            (MenuTab::Npc, _) => "NPC",
+            (MenuTab::Debug, Language::Ru) => "Дебаг",
+            (MenuTab::Debug, Language::En) => "Debug",
+            (MenuTab::Log, Language::Ru) => "Лог",
+            (MenuTab::Log, Language::En) => "Log",
+            (MenuTab::Language, Language::Ru) => "Язык",
+            (MenuTab::Language, Language::En) => "Language",
         }
     }
 
@@ -83,20 +125,21 @@ impl MenuTab {
 
 pub(crate) fn tab_item_count(rt: &Runtime) -> usize {
     match rt.tab {
-        MenuTab::Overview => 2,
-        MenuTab::Heroes => 7, // выбор героя + 6 параметров
+        MenuTab::Overview => 1,
+        MenuTab::Heroes => 7,
         MenuTab::Settings => {
             let items = match rt.settings_cat {
                 0 => 7,
                 1 => 6,
-                2 => 7,
+                2 => 6,
                 _ => 3,
             };
-            1 + items // строка категории + пункты категории
+            1 + items
         }
-        MenuTab::Npc => 9,   // 4 действия + 2 обычных спавна + возбуждённый NPC + пара флирта + очистка кеша
-        MenuTab::Debug => 6, // ±10, ±25, =0, =100, разрядка, перемотка времени
-        MenuTab::Log => 1,   // прокрутка ↑/↓, Enter — очистить
+        MenuTab::Npc => 9,
+        MenuTab::Debug => 8,
+        MenuTab::Log => 1,
+        MenuTab::Language => 2,
     }
 }
 
@@ -169,17 +212,17 @@ fn draw_section_header(x: f32, y: f32, w: f32, title: &str) {
     }
 }
 
-fn draw_bool_pill(x_right: f32, y: f32, on: bool) {
+fn draw_bool_pill(x_right: f32, y: f32, on: bool, lang: Language) {
     let w = 0.044;
     let h = 0.019;
     let bx = x_right - w;
     if on {
         grad(bx, y, w, h, 0x268C58E8, 0x56E394E8, true, h * 0.5);
-        text_f("ВКЛ", bx + w * 0.5, y + 0.003, 0.011, 0x0B1510FF, 1, FONT_HEAD);
+        text_f(tr(lang, "ВКЛ", "ON"), bx + w * 0.5, y + 0.003, 0.011, 0x0B1510FF, 1, FONT_HEAD);
     } else {
         grad(bx, y, w, h, 0xFFFFFF16, 0xFFFFFF10, false, h * 0.5);
         border(bx, y, w, h, h * 0.5, 0.001, 0xFFFFFF22);
-        text_f("ВЫКЛ", bx + w * 0.5, y + 0.003, 0.011, COL_TEXT_MUTED, 1, FONT_HEAD);
+        text_f(tr(lang, "ВЫКЛ", "OFF"), bx + w * 0.5, y + 0.003, 0.011, COL_TEXT_MUTED, 1, FONT_HEAD);
     }
 }
 
@@ -190,7 +233,16 @@ enum RowRight<'a> {
     Action(&'a str),
 }
 
-fn draw_menu_row(x: f32, y: f32, w: f32, h: f32, selected: bool, label: &str, right: RowRight<'_>) {
+fn draw_menu_row(
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    selected: bool,
+    label: &str,
+    right: RowRight<'_>,
+    lang: Language,
+) {
     if selected {
         grad(x, y, w, h, COL_SEL_FROM, COL_SEL_TO, true, 0.005);
         border(x, y, w, h, 0.005, 0.0012, 0xFF3E7B88);
@@ -206,7 +258,7 @@ fn draw_menu_row(x: f32, y: f32, w: f32, h: f32, selected: bool, label: &str, ri
             text_f(v, x + w - 0.010, y + (h - 0.014) * 0.5, 0.0138, col, 2, FONT_UI);
         }
         RowRight::Toggle(on) => {
-            draw_bool_pill(x + w - 0.010, y + (h - 0.019) * 0.5, on);
+            draw_bool_pill(x + w - 0.010, y + (h - 0.019) * 0.5, on, lang);
         }
         RowRight::Slider(v, ratio, col) => {
             let bar_w = 0.068;
@@ -265,80 +317,275 @@ fn log_line_color(line: &str) -> u32 {
     }
 }
 
-fn row_hint(rt: &Runtime) -> &'static str {
+fn row_hint(rt: &Runtime, lang: Language) -> &'static str {
     match rt.tab {
-        MenuTab::Overview => match rt.cursor {
-            0 => "Переключает ручной оверрайд зоны окружения (Авто определяет интерьер/улицу).",
-            _ => "Тестовая пауза адреналина: замораживает рост возбуждения активного героя.",
-        },
+        MenuTab::Overview => tr(
+            lang,
+            "Переключает ручной оверрайд зоны окружения (Авто определяет интерьер/улицу).",
+            "Switches manual environment zone override (Auto detects interior vs street).",
+        ),
         MenuTab::Heroes => match rt.cursor {
-            0 => "Выберите профиль героя для настройки (не переключает персонажа в игре).",
-            1 => "Влияет на длительность Afterglow и скорость восстановления после разрядки.",
-            2 => "Устанавливает базовое и текущее либидо выбранного героя (влияет на скорость роста).",
-            3 => "Множитель реакции на открытую одежду мужчин рядом.",
-            4 => "Множитель реакции на открытую одежду женщин рядом.",
-            5 => "Сколько либидо восстанавливается за каждые игровые сутки без разрядки.",
-            _ => "Насколько временно проседает либидо после каждой разрядки.",
+            0 => tr(
+                lang,
+                "Выберите профиль героя для настройки (не переключает персонажа в игре).",
+                "Select hero profile to configure (does not switch active character in-game).",
+            ),
+            1 => tr(
+                lang,
+                "Влияет на длительность Afterglow и скорость восстановления после разрядки.",
+                "Affects Afterglow duration and post-climax recovery speed.",
+            ),
+            2 => tr(
+                lang,
+                "Устанавливает базовое и текущее либидо выбранного героя (влияет на скорость роста).",
+                "Sets base & current libido for selected hero (scales arousal gain).",
+            ),
+            3 => tr(
+                lang,
+                "Сколько либидо восстанавливается за каждые игровые сутки без разрядки.",
+                "How much libido recovers per in-game day without release.",
+            ),
+            4 => tr(
+                lang,
+                "Насколько временно проседает либидо после каждой разрядки.",
+                "How much libido temporarily dips after each release.",
+            ),
+            5 => tr(
+                lang,
+                "Множитель реакции на открытую одежду мужчин рядом.",
+                "Multiplier for arousal reaction to nearby male outfits.",
+            ),
+            _ => tr(
+                lang,
+                "Множитель реакции на открытую одежду женщин рядом.",
+                "Multiplier for arousal reaction to nearby female outfits.",
+            ),
         },
         MenuTab::Settings => {
             if rt.cursor == 0 {
-                return "Стрелки ←/→ (или A/D) переключают раздел настроек.";
+                return tr(
+                    lang,
+                    "Стрелки ←/→ (или A/D) переключают раздел настроек.",
+                    "Arrows ←/→ (or A/D) switch settings category.",
+                );
             }
             let i = rt.cursor - 1;
             match rt.settings_cat {
                 0 => match i {
-                    0 => "Что происходит с возбуждением в спокойной обстановке без внешних триггеров.",
-                    1 => "Базовая скорость пассивного роста возбуждения за 1 игровой час.",
-                    2 => "Базовая длительность фазы отдыха (Afterglow) после обычной разрядки.",
-                    3 => "Сколько секунд после боя/розыска сохраняется пауза адреналина.",
-                    4 => "Нелинейное торможение роста после 65% и 85% — пик достигается заметно тяжелее.",
-                    5 => "Без реальных стимулов (локация, одежда, алкоголь, сцена) пассивный рост стопится на 88%.",
-                    _ => "Автоматически завершает сцену OStimGTA после разрядки, когда выносливость героя на пределе.",
+                    0 => tr(
+                        lang,
+                        "Что происходит с возбуждением в спокойной обстановке без внешних триггеров.",
+                        "Arousal behavior in calm situations with no external triggers.",
+                    ),
+                    1 => tr(
+                        lang,
+                        "Базовая скорость пассивного роста возбуждения за 1 игровой час.",
+                        "Base passive arousal growth rate per 1 in-game hour.",
+                    ),
+                    2 => tr(
+                        lang,
+                        "Базовая длительность фазы отдыха (Afterglow) после обычной разрядки.",
+                        "Base Afterglow recovery duration (in-game minutes) after release.",
+                    ),
+                    3 => tr(
+                        lang,
+                        "Сколько секунд после боя/розыска сохраняется пауза адреналина.",
+                        "How many seconds adrenaline pause lasts after combat/wanted ends.",
+                    ),
+                    4 => tr(
+                        lang,
+                        "Нелинейное торможение роста после 65% и 85% — пик достигается заметно тяжелее.",
+                        "Non-linear growth tapering above 65% and 85% — peak is harder to reach.",
+                    ),
+                    5 => tr(
+                        lang,
+                        "Без реальных стимулов (локация, одежда, алкоголь, сцена) пассивный рост стопится на 88%.",
+                        "Without real stimuli (zone, outfits, alcohol, scene) passive growth caps at 88%.",
+                    ),
+                    _ => tr(
+                        lang,
+                        "Автоматически завершает сцену OStimGTA после разрядки, когда выносливость героя на пределе.",
+                        "Automatically ends OStimGTA scene after climax once hero hits endurance limit.",
+                    ),
                 },
                 1 => match i {
-                    0 => "Шанс появления случайного сильно возбуждённого NPC в толпе.",
-                    1 => "При >=50% у обоих возникает взаимная искра ([Y] сцена / [N] отказ).",
-                    2 => "Вероятность срабатывания взаимной искры при сближении с подходящим NPC.",
-                    3 => "NPC с высоким возбуждением сами подходят к игроку и предлагают сцену.",
-                    4 => "Минимальный уровень возбуждения NPC для самостоятельного подхода.",
-                    _ => "Свободные NPC на улице сами флиртуют друг с другом и дают ауру игроку рядом.",
+                    0 => tr(
+                        lang,
+                        "Шанс появления случайного сильно возбуждённого NPC в толпе.",
+                        "Chance of spawning an unusually aroused NPC in the crowd.",
+                    ),
+                    1 => tr(
+                        lang,
+                        "При >=50% у обоих возникает взаимная искра ([Y] сцена / [N] отказ).",
+                        "Triggers Mutual Spark when both >=50% ([Y] scene / [N] decline).",
+                    ),
+                    2 => tr(
+                        lang,
+                        "Вероятность срабатывания взаимной искры при сближении с подходящим NPC.",
+                        "Probability of Mutual Spark when near a compatible NPC.",
+                    ),
+                    3 => tr(
+                        lang,
+                        "NPC с высоким возбуждением сами подходят к игроку и предлагают сцену.",
+                        "Highly aroused NPCs walk up to the player and initiate contact.",
+                    ),
+                    4 => tr(
+                        lang,
+                        "Минимальный уровень возбуждения NPC для самостоятельного подхода.",
+                        "Minimum NPC arousal required to initiate an approach.",
+                    ),
+                    _ => tr(
+                        lang,
+                        "Свободные NPC на улице сами флиртуют друг с другом и дают ауру игроку рядом.",
+                        "Free street NPCs flirt with each other and grant nearby arousal aura.",
+                    ),
                 },
                 2 => match i {
-                    0 => "HUD героя: в динамическом режиме >=70% видно всегда, в «Выкл» скрыто полностью.",
-                    1 => "HUD NPC: в динамическом режиме >=70% видно всегда, в «Выкл» скрыто полностью.",
-                    2 => "Пульсирующая неоновая виньетка по краям экрана при возбуждении >=90%.",
-                    3 => "Показывает ромбики, проценты и статусы [ФЛИРТ]/[ИДЁТ] над головами NPC.",
-                    4 => "Подсказка звонка напарнику [K] при возбуждении >=75%.",
-                    5 => "Минимальный интервал в игровых часах между звонками напарнику.",
-                    _ => "Показывает чёткое значение процентов прямо внутри плавающего сердца HUD.",
+                    0 => tr(
+                        lang,
+                        "HUD героя: в динамическом режиме >=70% видно всегда, в «Выкл» скрыто полностью.",
+                        "Hero HUD: Dynamic keeps >=70% always visible; Off hides completely.",
+                    ),
+                    1 => tr(
+                        lang,
+                        "HUD NPC: в динамическом режиме >=70% видно всегда, в «Выкл» скрыто полностью.",
+                        "NPC HUD: Dynamic keeps >=70% always visible; Off hides completely.",
+                    ),
+                    2 => tr(
+                        lang,
+                        "Показывает чёткое значение процентов прямо внутри плавающего сердца HUD.",
+                        "Displays crisp percentage directly inside the floating HUD heart.",
+                    ),
+                    3 => tr(
+                        lang,
+                        "Пульсирующая неоновая виньетка по краям экрана при возбуждении >=90%.",
+                        "Pulsing neon screen edge vignette at >=90% arousal.",
+                    ),
+                    4 => tr(
+                        lang,
+                        "Подсказка звонка напарнику [K] при возбуждении >=75%.",
+                        "Partner call prompt [K] when arousal >= 75%.",
+                    ),
+                    _ => tr(
+                        lang,
+                        "Минимальный интервал в игровых часах между звонками напарнику.",
+                        "Minimum cooldown in in-game hours between partner calls.",
+                    ),
                 },
                 _ => match i {
-                    0 => "Нажмите Enter и любую клавишу на клавиатуре (Esc — отмена).",
-                    1 => "Нажмите Enter и выберите новую клавишу подката к NPC (Esc — отмена).",
-                    _ => "Принудительно записывает все текущие настройки в mods\\PulseArousal.ini.",
+                    0 => tr(
+                        lang,
+                        "Нажмите Enter и любую клавишу на клавиатуре (Esc — отмена).",
+                        "Press Enter then any key to bind menu toggle (Esc to cancel).",
+                    ),
+                    1 => tr(
+                        lang,
+                        "Нажмите Enter и выберите новую клавишу подката к NPC (Esc — отмена).",
+                        "Press Enter then choose a new NPC approach key (Esc to cancel).",
+                    ),
+                    _ => tr(
+                        lang,
+                        "Принудительно записывает все текущие настройки в mods\\PulseArousal.ini.",
+                        "Force-saves all current settings to mods\\PulseArousal.ini.",
+                    ),
                 },
             }
         }
         MenuTab::Npc => match rt.cursor {
-            0 => "Закрепляет ближайшего NPC в постоянной памяти (не выгружается LRU-кешем).",
-            1 => "Сбрасывает возбуждение ближайшего NPC в 0%.",
-            2 => "Задаёт ближайшему NPC 100% возбуждения и сбрасывает его Afterglow.",
-            3 => "Запускает тестовую разрядку ближайшего NPC с Afterglow.",
-            4 => "←/→ выбор женской модели, Enter — заспавнить перед собой.",
-            5 => "←/→ выбор мужской модели, Enter — заспавнить перед собой.",
-            6 => "←/→ пол (Ж/М), Enter — спавн NPC сразу со 100% возбуждения (готов к подкату/флирту).",
-            7 => "Enter — спавн пары Ж+М (100%) лицом друг к другу с мгновенным запуском флирта.",
-            _ => "Полностью очищает временный кеш массовки (pinned NPC сохраняются).",
+            0 => tr(
+                lang,
+                "Закрепляет ближайшего NPC в постоянной памяти (не выгружается LRU-кешем).",
+                "Pins nearest NPC in persistent memory (exempt from LRU eviction).",
+            ),
+            1 => tr(lang, "Сбрасывает возбуждение ближайшего NPC в 0%.", "Resets nearest NPC arousal to 0%."),
+            2 => tr(
+                lang,
+                "Задаёт ближайшему NPC 100% возбуждения и сбрасывает его Afterglow.",
+                "Sets nearest NPC arousal to 100% and clears their Afterglow.",
+            ),
+            3 => tr(
+                lang,
+                "Запускает тестовую разрядку ближайшего NPC с Afterglow.",
+                "Triggers a test release with Afterglow on the nearest NPC.",
+            ),
+            4 => tr(
+                lang,
+                "←/→ выбор женской модели, Enter — заспавнить перед собой.",
+                "←/→ select female model, Enter to spawn in front of you.",
+            ),
+            5 => tr(
+                lang,
+                "←/→ выбор мужской модели, Enter — заспавнить перед собой.",
+                "←/→ select male model, Enter to spawn in front of you.",
+            ),
+            6 => tr(
+                lang,
+                "←/→ пол (Ж/М), Enter — спавн NPC сразу со 100% возбуждения (готов к подкату/флирту).",
+                "←/→ sex (F/M), Enter to spawn NPC at 100% arousal (ready to approach/flirt).",
+            ),
+            7 => tr(
+                lang,
+                "Enter — спавн пары Ж+М (100%) лицом друг к другу с мгновенным запуском флирта.",
+                "Enter — spawns an F+M pair (100%) facing each other and starts flirting immediately.",
+            ),
+            _ => tr(
+                lang,
+                "Полностью очищает временный кеш массовки (pinned NPC сохраняются).",
+                "Clears temporary crowd LRU cache (pinned NPCs remain).",
+            ),
         },
         MenuTab::Debug => match rt.cursor {
-            0 => "Стрелки ←/→ меняют возбуждение активного героя шагом ±10%.",
-            1 => "Стрелки ←/→ меняют возбуждение активного героя шагом ±25%.",
-            2 => "Мгновенно сбрасывает возбуждение активного героя в 0%.",
-            3 => "Ставит 100% возбуждения и сбрасывает Afterglow для быстрого теста пика.",
-            4 => "←/→ выбор интенсивности, Enter — запустить тестовую разрядку героя.",
-            _ => "←/→ выбор интервала, Enter — перемотать время и пересчитать dt обоих героев.",
+            0 => tr(
+                lang,
+                "Стрелки ←/→ меняют возбуждение активного героя шагом ±10%.",
+                "Arrows ←/→ adjust active hero arousal by ±10%.",
+            ),
+            1 => tr(
+                lang,
+                "Стрелки ←/→ меняют возбуждение активного героя шагом ±25%.",
+                "Arrows ←/→ adjust active hero arousal by ±25%.",
+            ),
+            2 => tr(
+                lang,
+                "Мгновенно сбрасывает возбуждение активного героя в 0%.",
+                "Instantly resets active hero arousal to 0%.",
+            ),
+            3 => tr(
+                lang,
+                "Ставит 100% возбуждения и сбрасывает Afterglow для быстрого теста пика.",
+                "Sets hero arousal to 100% and clears Afterglow for peak testing.",
+            ),
+            4 => tr(
+                lang,
+                "←/→ выбор интенсивности, Enter — запустить тестовую разрядку героя.",
+                "←/→ choose intensity, Enter to trigger test hero release.",
+            ),
+            5 => tr(
+                lang,
+                "←/→ выбор интервала, Enter — перемотать время и пересчитать dt обоих героев.",
+                "←/→ choose interval, Enter to fast-forward time for both heroes.",
+            ),
+            6 => tr(
+                lang,
+                "Показывает значки пола, проценты и статусы [ФЛИРТ]/[ИДЁТ] над головами NPC.",
+                "Shows overhead sex icons, % and [FLIRT]/[COMING] debug tags above NPCs.",
+            ),
+            _ => tr(
+                lang,
+                "Тестовая пауза адреналина: замораживает рост возбуждения активного героя.",
+                "Test adrenaline pause: freezes arousal growth for active hero.",
+            ),
         },
-        MenuTab::Log => "↑/↓ — прокрутка журнала событий (хранится до 60 записей). Enter — очистить.",
+        MenuTab::Log => tr(
+            lang,
+            "↑/↓ — прокрутка журнала событий (хранится до 60 записей). Enter — очистить.",
+            "↑/↓ — scroll event log (up to 60 entries). Enter — clear.",
+        ),
+        MenuTab::Language => tr(
+            lang,
+            "Нажмите Enter или ←/→ для мгновенного переключения языка интерфейса (сохраняется в .ini).",
+            "Press Enter or ←/→ to switch interface language immediately (auto-saved to .ini).",
+        ),
     }
 }
 
@@ -355,19 +602,15 @@ pub(crate) fn apply_menu_action(
     let player = natives::PLAYER::PLAYER_PED_ID();
     let hk = ActorKey::Hero(rt.active_hero);
     let mut logs: Vec<String> = Vec::new();
-    let mut should_notify_save = false;
+    let mut notify_msg: Option<String> = None;
+    let lang = current_lang();
 
     with_core_mut(|core| match tab {
-        MenuTab::Overview => match idx {
-            0 if is_enter || dir != 0.0 => {
+        MenuTab::Overview => {
+            if idx == 0 && (is_enter || dir != 0.0) {
                 rt.manual_zone = cycle_zone_opt(rt.manual_zone);
             }
-            1 if is_enter || dir != 0.0 => {
-                let cur = core.engine.get_state(hk).map(|s| s.adrenaline_active).unwrap_or(false);
-                core.engine.set_adrenaline(hk, !cur);
-            }
-            _ => {}
-        },
+        }
         MenuTab::Heroes => {
             if idx == 0 {
                 if is_enter || dir != 0.0 {
@@ -392,19 +635,19 @@ pub(crate) fn apply_menu_action(
                 }
                 3 => {
                     let p = core.engine.config.hero_mut(h);
-                    p.nearby_male_weight = (p.nearby_male_weight + 0.1 * dir).clamp(0.0, 3.0);
+                    p.libido_grow_per_day = (p.libido_grow_per_day + 0.5 * dir).clamp(0.0, 30.0);
                 }
                 4 => {
                     let p = core.engine.config.hero_mut(h);
-                    p.nearby_female_weight = (p.nearby_female_weight + 0.1 * dir).clamp(0.0, 3.0);
+                    p.libido_dip_per_release = (p.libido_dip_per_release + 0.5 * dir).clamp(0.0, 20.0);
                 }
                 5 => {
                     let p = core.engine.config.hero_mut(h);
-                    p.libido_grow_per_day = (p.libido_grow_per_day + 0.5 * dir).clamp(0.0, 30.0);
+                    p.nearby_male_weight = (p.nearby_male_weight + 0.1 * dir).clamp(0.0, 3.0);
                 }
                 6 => {
                     let p = core.engine.config.hero_mut(h);
-                    p.libido_dip_per_release = (p.libido_dip_per_release + 0.5 * dir).clamp(0.0, 20.0);
+                    p.nearby_female_weight = (p.nearby_female_weight + 0.1 * dir).clamp(0.0, 3.0);
                 }
                 _ => {}
             }
@@ -413,7 +656,7 @@ pub(crate) fn apply_menu_action(
         MenuTab::Settings => {
             if idx == 0 {
                 if is_enter || dir != 0.0 {
-                    rt.settings_cat = wrap_idx(rt.settings_cat, SETTINGS_CAT_NAMES.len(), dir);
+                    rt.settings_cat = wrap_idx(rt.settings_cat, 4, dir);
                 }
                 return;
             }
@@ -493,11 +736,11 @@ pub(crate) fn apply_menu_action(
                         changed = true;
                     }
                     2 => {
-                        cfg.peak_fx_enabled = !cfg.peak_fx_enabled;
+                        cfg.hero_hud_show_percent = !cfg.hero_hud_show_percent;
                         changed = true;
                     }
                     3 => {
-                        cfg.npc_overhead_debug = !cfg.npc_overhead_debug;
+                        cfg.peak_fx_enabled = !cfg.peak_fx_enabled;
                         changed = true;
                     }
                     4 => {
@@ -509,10 +752,6 @@ pub(crate) fn apply_menu_action(
                             (cfg.partner_call_cooldown_hours + 1.0 * dir).clamp(1.0, 72.0);
                         changed = true;
                     }
-                    6 => {
-                        cfg.hero_hud_show_percent = !cfg.hero_hud_show_percent;
-                        changed = true;
-                    }
                     _ => {}
                 },
                 _ => match item {
@@ -520,7 +759,14 @@ pub(crate) fn apply_menu_action(
                     1 if is_enter => rt.waiting_rebind_target = 2,
                     2 if is_enter => {
                         changed = true;
-                        should_notify_save = true;
+                        notify_msg = Some(
+                            tr(
+                                lang,
+                                "Настройки сохранены в PulseArousal.ini",
+                                "Settings saved to PulseArousal.ini",
+                            )
+                            .to_string(),
+                        );
                         logs.push("Сохранено PulseArousal.ini".into());
                     }
                     _ => {}
@@ -624,26 +870,36 @@ pub(crate) fn apply_menu_action(
                 logs.push("ГГ возбуждение = 100% (afterglow сброшен)".into());
             }
             4 => {
+                let presets = release_presets(lang);
                 if is_enter {
-                    let (intensity, label) = RELEASE_PRESETS[rt.debug_rel_idx];
+                    let (intensity, label) = presets[rt.debug_rel_idx];
                     core.state_dirty = true;
                     core.engine.trigger_release(hk, intensity, 1.0, now_game_min, real_sec);
                     logs.push(format!("Тест разрядки: {label}"));
                 } else {
-                    rt.debug_rel_idx = wrap_idx(rt.debug_rel_idx, RELEASE_PRESETS.len(), dir);
+                    rt.debug_rel_idx = wrap_idx(rt.debug_rel_idx, presets.len(), dir);
                 }
             }
             5 => {
+                let presets = time_presets(lang);
                 if is_enter {
-                    let (mins, label) = TIME_PRESETS[rt.debug_time_idx];
+                    let (mins, label) = presets[rt.debug_time_idx];
                     rt.time_offset_min += mins;
                     core.engine.catch_up_hero(HeroId::Lucia, now_game_min + mins, real_sec);
                     core.engine.catch_up_hero(HeroId::Jason, now_game_min + mins, real_sec);
                     core.state_dirty = true;
                     logs.push(format!("Перемотка {label} (dt обоих героев)"));
                 } else {
-                    rt.debug_time_idx = wrap_idx(rt.debug_time_idx, TIME_PRESETS.len(), dir);
+                    rt.debug_time_idx = wrap_idx(rt.debug_time_idx, presets.len(), dir);
                 }
+            }
+            6 => {
+                core.engine.config.npc_overhead_debug = !core.engine.config.npc_overhead_debug;
+                save_config(&rt.ini_path, &core.engine.config);
+            }
+            7 if is_enter || dir != 0.0 => {
+                let cur = core.engine.get_state(hk).map(|s| s.adrenaline_active).unwrap_or(false);
+                core.engine.set_adrenaline(hk, !cur);
             }
             _ => {}
         },
@@ -651,6 +907,32 @@ pub(crate) fn apply_menu_action(
             if is_enter {
                 rt.events_log.clear();
                 rt.log_scroll = 0;
+            }
+        }
+        MenuTab::Language => {
+            if is_enter || dir != 0.0 {
+                let next_lang = if !is_enter {
+                    match core.engine.config.language {
+                        Language::Ru => Language::En,
+                        Language::En => Language::Ru,
+                    }
+                } else if idx == 0 {
+                    Language::Ru
+                } else {
+                    Language::En
+                };
+                if core.engine.config.language != next_lang {
+                    core.engine.config.language = next_lang;
+                    save_config(&rt.ini_path, &core.engine.config);
+                    notify_msg = Some(
+                        match next_lang {
+                            Language::Ru => "Язык интерфейса: Русский",
+                            Language::En => "Interface language: English",
+                        }
+                        .to_string(),
+                    );
+                    logs.push(format!("Language -> {:?}", next_lang));
+                }
             }
         }
     });
@@ -666,27 +948,29 @@ pub(crate) fn apply_menu_action(
     for m in logs {
         push_log(rt, clock, m);
     }
-    if should_notify_save {
-        crate::notify("Настройки сохранены в PulseArousal.ini");
+    if let Some(nmsg) = notify_msg {
+        crate::notify(&nmsg);
     }
 }
 
 pub(crate) fn render_hud(rt: &mut Runtime, real_sec: f64) {
-    draw_overhead_markers(rt, real_sec);
+    let lang = current_lang();
+    draw_overhead_markers(rt, real_sec, lang);
     let in_ostim = ostim_in_scene(rt);
     let hk = ActorKey::Hero(rt.active_hero);
-    let (mode, partner_calls_enabled, approach_vk, peak_fx_enabled, show_pct, init_min_arousal, show_hero_hud) = with_core(|c| {
-        (
-            c.engine.config.hero_hud_mode,
-            c.engine.config.partner_calls_enabled,
-            c.engine.config.approach_vk,
-            c.engine.config.peak_fx_enabled,
-            c.engine.config.hero_hud_show_percent,
-            c.engine.config.npc_initiative_min_arousal,
-            c.engine.should_show_hud(hk, real_sec, rt.menu_open),
-        )
-    })
-    .unwrap_or((DisplayMode::Off, false, 0x4A, true, true, 88.0, false));
+    let (mode, partner_calls_enabled, approach_vk, peak_fx_enabled, show_pct, init_min_arousal, show_hero_hud) =
+        with_core(|c| {
+            (
+                c.engine.config.hero_hud_mode,
+                c.engine.config.partner_calls_enabled,
+                c.engine.config.approach_vk,
+                c.engine.config.peak_fx_enabled,
+                c.engine.config.hero_hud_show_percent,
+                c.engine.config.npc_initiative_min_arousal,
+                c.engine.should_show_hud(hk, real_sec, rt.menu_open),
+            )
+        })
+        .unwrap_or((DisplayMode::Off, false, 0x4A, true, true, 88.0, false));
 
     let hero_info = with_core(|c| {
         c.engine.get_state(hk).map(|st| {
@@ -767,7 +1051,6 @@ pub(crate) fn render_hud(rt: &mut Runtime, real_sec: f64) {
                     }
                 }
 
-                // Чётко читаемый процент прямо внутри сердца (с тёмной 4-сторонней обводкой)
                 if show_pct {
                     let pct_txt = format!("{:.0}%", arousal);
                     let tx = hero_x + heart_w * 0.5;
@@ -782,13 +1065,13 @@ pub(crate) fn render_hud(rt: &mut Runtime, real_sec: f64) {
                 }
 
                 let tag = if paused {
-                    "ПАУЗА"
+                    tr(lang, "ПАУЗА", "PAUSED")
                 } else if ag {
                     "AG"
                 } else if rt.is_drunk {
-                    "ПЬЯН"
+                    tr(lang, "ПЬЯН", "DRUNK")
                 } else if arousal >= 90.0 {
-                    "ПИК"
+                    tr(lang, "ПИК", "PEAK")
                 } else {
                     ""
                 };
@@ -800,7 +1083,7 @@ pub(crate) fn render_hud(rt: &mut Runtime, real_sec: f64) {
                 }
 
                 if arousal >= 75.0 && partner_calls_enabled && !rt.menu_open && !in_ostim {
-                    let call_hint = format!("[K] {}", other_hero_name(rt.active_hero));
+                    let call_hint = format!("[K] {}", other_hero_name(rt.active_hero, lang));
                     let cw = text_w(&call_hint, 0.011, FONT_HEAD) + 0.012;
                     let cy = hero_y - 0.024;
                     draw_panel(right_edge - cw, cy, cw, 0.019, 0.004, 0x0E121DD8, 0xFFB54D66);
@@ -828,11 +1111,12 @@ pub(crate) fn render_hud(rt: &mut Runtime, real_sec: f64) {
                 draw_panel(nx, base_y, nw, pill_h, 0.008, 0x0D111CD8, (col & 0xFFFFFF00) | 0x66);
                 draw_heart_meter(nx + 0.017, base_y + pill_h * 0.5, 0.009, 0.014, sex, arousal, col);
 
-                let top_l = format!("NPC ({}) · {:.0}м", sex_label(sex), rt.focus_npc.distance);
+                let m_unit = tr(lang, "м", "m");
+                let top_l = format!("NPC ({}) · {:.0}{m_unit}", sex_label(sex, lang), rt.focus_npc.distance);
                 let pct_s = format!("{:.0}%", arousal);
                 text_f(&top_l, nx + 0.032, base_y + 0.006, 0.0112, COL_TEXT_DIM, 0, FONT_UI);
                 text_f(&pct_s, nx + nw - 0.009, base_y + 0.006, 0.016, COL_TEXT, 2, FONT_HEAD);
-                text_f(stage.label_ru(), nx + 0.032, base_y + 0.022, 0.0108, col, 0, FONT_LIGHT);
+                text_f(stage.label(lang), nx + 0.032, base_y + 0.022, 0.0108, col, 0, FONT_LIGHT);
             }
         }
     }
@@ -853,7 +1137,7 @@ pub(crate) fn render_hud(rt: &mut Runtime, real_sec: f64) {
         .unwrap_or(0)
     };
 
-    // 3. Контекстный стек карточек над базовой линией (без наложений!)
+    // 3. Контекстный стек карточек над базовой линией
     let mut stack_y = (if show_hero_hud { hero_y } else { base_y }) - 0.008;
     if !rt.menu_open && !in_ostim {
         if show_hero_hud {
@@ -864,7 +1148,9 @@ pub(crate) fn render_hud(rt: &mut Runtime, real_sec: f64) {
             }
         }
 
-        // Карточка «ИСКРА» / «ИНИЦИАТИВА NPC» — с чётким указанием пола, % и дистанции
+        let m_unit = tr(lang, "м", "m");
+        let s_unit = tr(lang, "с", "s");
+
         if real_sec < rt.spark_until_sec && rt.spark_npc_key.is_some() {
             let left_s = (rt.spark_until_sec - real_sec).max(0.0);
             let sk = rt.spark_npc_key;
@@ -890,9 +1176,9 @@ pub(crate) fn render_hud(rt: &mut Runtime, real_sec: f64) {
                 Sex::Other => COL_TEXT_DIM,
             };
             let who_txt = if others > 0 {
-                format!("{} · {:.0}% · {:.1}м  (+{others})", sex_label(rt.spark_npc_sex), s_arousal, s_dist)
+                format!("{} · {:.0}% · {:.1}{m_unit}  (+{others})", sex_label(rt.spark_npc_sex, lang), s_arousal, s_dist)
             } else {
-                format!("{} · {:.0}% · {:.1}м", sex_label(rt.spark_npc_sex), s_arousal, s_dist)
+                format!("{} · {:.0}% · {:.1}{m_unit}", sex_label(rt.spark_npc_sex, lang), s_arousal, s_dist)
             };
 
             let cw = 0.228;
@@ -904,22 +1190,19 @@ pub(crate) fn render_hud(rt: &mut Runtime, real_sec: f64) {
             grad(cx + 0.001, cy + 0.001, cw - 0.002, 0.003, COL_ACCENT, COL_ACCENT_2, true, 0.002);
 
             let title = if rt.spark_is_initiative {
-                "ПОДКАТЫВАЕТ К ВАМ"
+                tr(lang, "ПОДКАТЫВАЕТ К ВАМ", "APPROACHING YOU")
             } else {
-                "ВЗАИМНАЯ ИСКРА"
+                tr(lang, "ВЗАИМНАЯ ИСКРА", "MUTUAL SPARK")
             };
             text_f(title, cx + 0.010, cy + 0.007, 0.0128, 0xFF94C2FF, 0, FONT_HEAD);
-            text_f(&format!("{left_s:.0}с"), cx + cw - 0.010, cy + 0.007, 0.0122, COL_TEXT_DIM, 2, FONT_HEAD);
+            text_f(&format!("{left_s:.0}{s_unit}"), cx + cw - 0.010, cy + 0.007, 0.0122, COL_TEXT_DIM, 2, FONT_HEAD);
 
-            // Строка «кто именно подкатывает» со значком пола
             draw_overhead_marker_icon(cx + 0.017, cy + 0.032, 0.0052, 0.0088, rt.spark_npc_sex, who_col);
             text_f(&who_txt, cx + 0.028, cy + 0.025, 0.0120, COL_TEXT, 0, FONT_HEAD);
 
-            // Пилюли кнопок [Y] и [N]
-            let bw1 = draw_badge(cx + 0.010, cy + 0.044, "[Y] СЦЕНА", 0x268C58E8, 0xF2FFF6FF, 0.0108);
-            draw_badge(cx + 0.016 + bw1, cy + 0.044, "[N] ОТКАЗ", 0xFFFFFF18, COL_TEXT_DIM, 0.0108);
+            let bw1 = draw_badge(cx + 0.010, cy + 0.044, tr(lang, "[Y] СЦЕНА", "[Y] SCENE"), 0x268C58E8, 0xF2FFF6FF, 0.0108);
+            draw_badge(cx + 0.016 + bw1, cy + 0.044, tr(lang, "[N] ОТКАЗ", "[N] DECLINE"), 0xFFFFFF18, COL_TEXT_DIM, 0.0108);
         } else if let Some(ref app) = rt.approaching_npc {
-            // Плашка пока инициативный NPC только подходит к игроку
             let a_arousal = with_core(|c| c.engine.get_state(app.key).map(|s| s.arousal))
                 .flatten()
                 .unwrap_or(0.0);
@@ -939,10 +1222,11 @@ pub(crate) fn render_hud(rt: &mut Runtime, real_sec: f64) {
                 Sex::Male => 0x67C1FFFF,
                 Sex::Other => COL_TEXT_DIM,
             };
+            let coming = tr(lang, "ИДЁТ", "COMING");
             let who_txt = if others > 0 {
-                format!("ИДЁТ: {} · {:.0}% · {:.1}м (+{others})", sex_label(app.sex), a_arousal, a_dist)
+                format!("{coming}: {} · {:.0}% · {:.1}{m_unit} (+{others})", sex_label(app.sex, lang), a_arousal, a_dist)
             } else {
-                format!("ИДЁТ: {} · {:.0}% · {:.1}м", sex_label(app.sex), a_arousal, a_dist)
+                format!("{coming}: {} · {:.0}% · {:.1}{m_unit}", sex_label(app.sex, lang), a_arousal, a_dist)
             };
             let cw = (text_w(&who_txt, 0.012, FONT_HEAD) + 0.036).max(0.168);
             let ch = 0.028;
@@ -968,9 +1252,21 @@ pub(crate) fn render_hud(rt: &mut Runtime, real_sec: f64) {
                 let ak = key_name(approach_vk);
                 let cd_left = rt.approach_cooldowns.get(&nk).map(|&u| (u - real_sec).max(0.0)).unwrap_or(0.0);
                 let (hint, col) = if cd_left > 0.0 {
-                    (format!("[{ak}] Отказ ({cd_left:.0}с)"), COL_TEXT_MUTED)
+                    (
+                        match lang {
+                            Language::Ru => format!("[{ak}] Отказ ({cd_left:.0}с)"),
+                            Language::En => format!("[{ak}] Cooldown ({cd_left:.0}s)"),
+                        },
+                        COL_TEXT_MUTED,
+                    )
                 } else {
-                    (format!("[{ak}] Подкатить ({})", sex_label(rt.focus_npc.sex)), 0xFF8FBFFF)
+                    (
+                        match lang {
+                            Language::Ru => format!("[{ak}] Подкатить ({})", sex_label(rt.focus_npc.sex, lang)),
+                            Language::En => format!("[{ak}] Approach ({})", sex_label(rt.focus_npc.sex, lang)),
+                        },
+                        0xFF8FBFFF,
+                    )
                 };
                 let cw = (text_w(&hint, 0.012, FONT_HEAD) + 0.024).max(0.138);
                 let ch = 0.026;
@@ -996,7 +1292,6 @@ fn draw_ellipse_poly(cx: f32, cy: f32, rx: f32, ry: f32, col: u32) {
 }
 
 fn draw_heart_poly(sx: f32, cy: f32, rx: f32, ry: f32, col: u32) {
-    // 100% выпуклые примитивы: 2 верхних круга + нижний треугольник
     let dx = rx * 0.48;
     let lobe_y = cy - ry * 0.24;
     let lr_x = rx * 0.56;
@@ -1054,13 +1349,11 @@ fn draw_overhead_marker_icon(sx: f32, cy: f32, rx: f32, ry: f32, sex: Sex, col: 
     let outline = 0x090D16CC;
     match sex {
         Sex::Female => {
-            // Женщины: сердечко ♥ с тёмной обводкой и лёгким бликом
             draw_heart_poly(sx, cy, rx * 1.20, ry * 1.20, outline);
             draw_heart_poly(sx, cy, rx, ry, col);
             draw_ellipse_poly(sx - rx * 0.44, cy - ry * 0.36, rx * 0.18, ry * 0.14, 0xFFFFFF55);
         }
         Sex::Male => {
-            // Мужчины: чёткий вертикальный ромб ◈ с тёмной обводкой и гранью-бликом
             let ox = rx * 1.08;
             let oy = ry * 1.24;
             let bg: [f32; 8] = [sx, cy - oy, sx + ox, cy, sx, cy + oy, sx - ox, cy];
@@ -1073,14 +1366,13 @@ fn draw_overhead_marker_icon(sx: f32, cy: f32, rx: f32, ry: f32, sex: Sex, col: 
             unsafe { sys::drawPoly(glint.as_ptr(), 3, 0xFFFFFF44) };
         }
         Sex::Other => {
-            // Прочие: нейтральный кружок ●
             draw_ellipse_poly(sx, cy, rx * 0.86, ry * 0.86, outline);
             draw_ellipse_poly(sx, cy, rx * 0.68, ry * 0.68, col);
         }
     }
 }
 
-fn draw_overhead_markers(rt: &mut Runtime, real_sec: f64) {
+fn draw_overhead_markers(rt: &mut Runtime, real_sec: f64, lang: Language) {
     rt.w2s_total = rt.overhead_entities.len();
     rt.w2s_shown = 0;
     rt.w2s_sample = (0.0, 0.0);
@@ -1130,22 +1422,23 @@ fn draw_overhead_markers(rt: &mut Runtime, real_sec: f64) {
         let cy = sy - 0.013;
         draw_overhead_marker_icon(sx, cy, rx, ry, sex, col);
 
+        let sl = sex_label(sex, lang);
         let txt = if is_spark {
             if rt.spark_is_initiative {
-                format!("ПОДКАТ {} {:.0}%", sex_label(sex), arousal)
+                format!("{} {} {:.0}%", tr(lang, "ПОДКАТ", "APPROACH"), sl, arousal)
             } else {
-                format!("ИСКРА {} {:.0}%", sex_label(sex), arousal)
+                format!("{} {} {:.0}%", tr(lang, "ИСКРА", "SPARK"), sl, arousal)
             }
         } else if is_approaching {
-            format!("ИДЁТ {} {:.0}%", sex_label(sex), arousal)
+            format!("{} {} {:.0}%", tr(lang, "ИДЁТ", "COMING"), sl, arousal)
         } else if is_flirting {
-            format!("ФЛИРТ {:.0}%", arousal)
+            format!("{} {:.0}%", tr(lang, "ФЛИРТ", "FLIRT"), arousal)
         } else if ag {
             format!("{:.0}% AG", arousal)
         } else if age == AgeGroup::Unknown {
-            format!("{:.0}% {}", arousal, sex_label(sex))
+            format!("{:.0}% {}", arousal, sl)
         } else {
-            format!("{:.0}% {} {}", arousal, sex_label(sex), age.label_ru())
+            format!("{:.0}% {} {}", arousal, sl, age.label(lang))
         };
         let pw = (text_w(&txt, 0.011, FONT_HEAD) + 0.014).max(0.044);
         let px = sx - pw * 0.5;
@@ -1156,9 +1449,10 @@ fn draw_overhead_markers(rt: &mut Runtime, real_sec: f64) {
 }
 
 pub(crate) fn render_menu(rt: &Runtime, clock: &str) {
+    let lang = current_lang();
     let x = 0.028_f32;
     let y = 0.062_f32;
-    let w = 0.436_f32;
+    let w = 0.474_f32;
     let h = 0.818_f32;
     let pad = 0.014_f32;
     let ix = x + pad;
@@ -1173,7 +1467,7 @@ pub(crate) fn render_menu(rt: &Runtime, clock: &str) {
     // 1. Шапка
     text_f("PULSE", ix, y + 0.013, 0.022, COL_TEXT, 0, FONT_HEAD);
     let bw_sub = draw_badge(ix + 0.056, y + 0.017, "AROUSAL", COL_ACCENT_SOFT, 0xFF9EC7FF, 0.0102);
-    let bw_ver = draw_badge(ix + 0.062 + bw_sub, y + 0.017, "v1.0", 0xFFFFFF16, COL_TEXT_DIM, 0.0102);
+    let bw_ver = draw_badge(ix + 0.062 + bw_sub, y + 0.017, "v1.1", 0xFFFFFF16, COL_TEXT_DIM, 0.0102);
     let (ostim_lbl, ostim_bg, ostim_fg) = if rt.ostim_api_connected {
         ("OStim C-ABI", 0x268C5899, COL_OK)
     } else {
@@ -1181,7 +1475,7 @@ pub(crate) fn render_menu(rt: &Runtime, clock: &str) {
     };
     draw_badge(ix + 0.068 + bw_sub + bw_ver, y + 0.017, ostim_lbl, ostim_bg, ostim_fg, 0.0102);
     text_f(
-        &format!("{}  ·  {}", hero_name(rt.active_hero), clock),
+        &format!("{}  ·  {}", hero_name(rt.active_hero, lang), clock),
         x + w - pad,
         y + 0.018,
         0.0125,
@@ -1192,7 +1486,7 @@ pub(crate) fn render_menu(rt: &Runtime, clock: &str) {
 
     let hk = ActorKey::Hero(rt.active_hero);
 
-    // 2. Постоянная карточка активного героя (индикатор — сердце, без полосы)
+    // 2. Постоянная карточка активного героя
     let card_y = y + 0.047;
     let card_h = 0.050;
     with_core(|core| {
@@ -1212,62 +1506,60 @@ pub(crate) fn render_menu(rt: &Runtime, clock: &str) {
                 FONT_HEAD,
             );
             let mut bx = ix + 0.098;
-            bx += draw_badge(bx, card_y + 0.016, st.stage().label_ru(), (col & 0xFFFFFF00) | 0x33, col, 0.0105) + 0.005;
+            bx += draw_badge(bx, card_y + 0.016, st.stage().label(lang), (col & 0xFFFFFF00) | 0x33, col, 0.0105) + 0.005;
             if st.is_adrenaline_paused() {
-                bx += draw_badge(bx, card_y + 0.016, "АДРЕНАЛИН", 0xFFB54D33, COL_WARN, 0.010) + 0.005;
+                bx += draw_badge(bx, card_y + 0.016, tr(lang, "АДРЕНАЛИН", "ADRENALINE"), 0xFFB54D33, COL_WARN, 0.010) + 0.005;
             }
             if st.in_afterglow() {
+                let m_u = tr(lang, "м", "m");
                 bx += draw_badge(
                     bx,
                     card_y + 0.016,
-                    &format!("AG {:.0}м", st.afterglow_remaining_min),
+                    &format!("AG {:.0}{m_u}", st.afterglow_remaining_min),
                     0x5CC8FF33,
                     COL_INFO,
                     0.010,
                 ) + 0.005;
             }
             if rt.is_drunk {
-                let _ = draw_badge(bx, card_y + 0.016, "ПЬЯН", 0xFF9E4433, COL_WARN, 0.010);
+                let _ = draw_badge(bx, card_y + 0.016, tr(lang, "ПЬЯН", "DRUNK"), 0xFF9E4433, COL_WARN, 0.010);
             }
 
-            let right_meta = format!(
-                "Либидо {:.0}  ·  Серия {}  ·  {}",
-                st.libido,
-                st.session_count,
-                rt.last_zone.label_ru()
-            );
+            let right_meta = match lang {
+                Language::Ru => format!("Либидо {:.0}  ·  Серия {}  ·  {}", st.libido, st.session_count, rt.last_zone.label(lang)),
+                Language::En => format!("Libido {:.0}  ·  Streak {}  ·  {}", st.libido, st.session_count, rt.last_zone.label(lang)),
+            };
             text_f(&right_meta, ix + iw - 0.010, card_y + 0.018, 0.0115, COL_TEXT_DIM, 2, FONT_UI);
         }
     });
 
-    // 3. Панель вкладок (6 чётких разделов)
+    // 3. Панель вкладок (7 разделов: включая отдельную вкладку Язык / Language)
     let tab_y = card_y + card_h + 0.010;
     let tab_h = 0.030;
     let tab_n = MenuTab::ALL.len() as f32;
-    let tab_gap = 0.004;
+    let tab_gap = 0.0035;
     let tab_w = (iw - tab_gap * (tab_n - 1.0)) / tab_n;
     for (i, t) in MenuTab::ALL.iter().enumerate() {
         let tx = ix + (i as f32) * (tab_w + tab_gap);
         let active = *t == rt.tab;
         if active {
             grad(tx, tab_y, tab_w, tab_h, COL_ACCENT, COL_ACCENT_2, true, 0.006);
-            text_f(t.title(), tx + tab_w * 0.5, tab_y + 0.008, 0.0125, 0xFFFFFFFF, 1, FONT_HEAD);
+            text_f(t.title(lang), tx + tab_w * 0.5, tab_y + 0.0085, 0.0114, 0xFFFFFFFF, 1, FONT_HEAD);
         } else {
             grad(tx, tab_y, tab_w, tab_h, 0xFFFFFF0D, 0xFFFFFF06, false, 0.006);
-            text_f(t.title(), tx + tab_w * 0.5, tab_y + 0.008, 0.0122, COL_TEXT_DIM, 1, FONT_UI);
+            text_f(t.title(lang), tx + tab_w * 0.5, tab_y + 0.0085, 0.0112, COL_TEXT_DIM, 1, FONT_UI);
         }
     }
 
     // 4. Рабочая область контента
     let cy = tab_y + tab_h + 0.013;
 
-
     with_core(|core| match rt.tab {
         MenuTab::Overview => {
-            // Две мини-карточки героев рядом
             let gap = 0.008;
             let hw = (iw - gap) * 0.5;
             let hh = 0.072;
+            let m_u = tr(lang, "м", "m");
             for (i, (hid, st, accent)) in [
                 (HeroId::Lucia, &core.engine.store.lucia, 0xFF7FA8FF),
                 (HeroId::Jason, &core.engine.store.jason, 0x67C1FFFF),
@@ -1288,11 +1580,22 @@ pub(crate) fn render_menu(rt: &Runtime, clock: &str) {
                 );
                 let h_sex = if hid == HeroId::Lucia { Sex::Female } else { Sex::Male };
                 draw_heart_meter(hx + 0.019, cy + hh * 0.5, 0.010, 0.015, h_sex, st.arousal, accent);
-                let title = if is_act { format!("{} · АКТИВЕН", hero_name(hid)) } else { hero_name(hid).to_string() };
+                let title = if is_act {
+                    format!("{} · {}", hero_name(hid, lang), tr(lang, "АКТИВЕН", "ACTIVE"))
+                } else {
+                    hero_name(hid, lang).to_string()
+                };
                 text_f(&title, hx + 0.035, cy + 0.014, 0.012, accent, 0, FONT_HEAD);
                 text_f(&format!("{:.1}%", st.arousal), hx + hw - 0.010, cy + 0.011, 0.018, COL_TEXT, 2, FONT_HEAD);
                 text_f(
-                    &format!("{}  ·  Либидо {:.0}  ·  AG {:.0}м  ·  #{}", st.stage().label_ru(), st.libido, st.afterglow_remaining_min, st.session_count),
+                    &format!(
+                        "{}  ·  {} {:.0}  ·  AG {:.0}{m_u}  ·  #{}",
+                        st.stage().label(lang),
+                        tr(lang, "Либидо", "Libido"),
+                        st.libido,
+                        st.afterglow_remaining_min,
+                        st.session_count
+                    ),
                     hx + 0.035,
                     cy + 0.040,
                     0.0108,
@@ -1302,20 +1605,27 @@ pub(crate) fn render_menu(rt: &Runtime, clock: &str) {
                 );
             }
 
-            // Источники последнего тика
             let sy1 = cy + hh + 0.014;
-            draw_section_header(ix, sy1, iw, "ИСТОЧНИКИ РОСТА (ПОСЛЕДНИЙ ТИК)");
+            draw_section_header(ix, sy1, iw, tr(lang, "ИСТОЧНИКИ РОСТА (ПОСЛЕДНИЙ ТИК)", "GROWTH SOURCES (LAST TICK)"));
             let st = core.engine.get_state(hk).unwrap();
             let bd_y = sy1 + 0.019;
             let bd_h = 0.056;
             draw_panel(ix, bd_y, iw, bd_h, 0.007, COL_CARD_ALT, COL_BORDER_SOFT);
             if st.last_breakdown.items.is_empty() {
-                text_f("Сейчас изменений нет (покой или пауза)", ix + 0.012, bd_y + 0.020, 0.012, COL_TEXT_MUTED, 0, FONT_LIGHT);
+                text_f(
+                    tr(lang, "Сейчас изменений нет (покой или пауза)", "No changes right now (idle or paused)"),
+                    ix + 0.012,
+                    bd_y + 0.020,
+                    0.012,
+                    COL_TEXT_MUTED,
+                    0,
+                    FONT_LIGHT,
+                );
             } else {
                 let mut bx = ix + 0.010;
                 let mut by = bd_y + 0.009;
                 for it in st.last_breakdown.items.iter().take(6) {
-                    let s = format!("{} {:+.2}", it.source.label_ru(), it.delta);
+                    let s = format!("{} {:+.2}", it.source.label(lang), it.delta);
                     let col = if it.delta >= 0.0 { COL_OK } else { COL_BAD };
                     let w_b = text_w(&s, 0.0105, FONT_HEAD) + 0.012;
                     if bx + w_b > ix + iw - 0.010 {
@@ -1329,9 +1639,8 @@ pub(crate) fn render_menu(rt: &Runtime, clock: &str) {
                 }
             }
 
-            // Сводка мира
             let sy2 = bd_y + bd_h + 0.014;
-            draw_section_header(ix, sy2, iw, "СОСТОЯНИЕ МИРА И СИСТЕМ");
+            draw_section_header(ix, sy2, iw, tr(lang, "СОСТОЯНИЕ МИРА И СИСТЕМ", "WORLD & SYSTEMS STATUS"));
             let wy = sy2 + 0.019;
             let wh = 0.072;
             draw_panel(ix, wy, iw, wh, 0.007, COL_CARD_ALT, COL_BORDER_SOFT);
@@ -1341,32 +1650,33 @@ pub(crate) fn render_menu(rt: &Runtime, clock: &str) {
                     .spark_npc_key
                     .and_then(|k| core.engine.get_state(k).map(|s| s.arousal))
                     .unwrap_or(0.0);
-                format!("{} {:.0}% [Y/N]", sex_label(rt.spark_npc_sex), sa)
+                format!("{} {:.0}% [Y/N]", sex_label(rt.spark_npc_sex, lang), sa)
             } else if let Some(ref app) = rt.approaching_npc {
                 let aa = core.engine.get_state(app.key).map(|s| s.arousal).unwrap_or(0.0);
-                format!("идёт {} {:.0}%", sex_label(app.sex), aa)
+                format!("{} {} {:.0}%", tr(lang, "идёт", "coming"), sex_label(app.sex, lang), aa)
             } else {
-                "нет".to_string()
+                tr(lang, "нет", "none").to_string()
             };
             let flirt_s = match rt.npc_flirt.as_ref().map(|f| f.phase) {
-                Some(NpcFlirtPhase::Approaching) => "сближение",
-                Some(NpcFlirtPhase::Flirting) => "флирт!",
-                None => "нет",
+                Some(NpcFlirtPhase::Approaching) => tr(lang, "сближение", "approaching"),
+                Some(NpcFlirtPhase::Flirting) => tr(lang, "флирт!", "flirting!"),
+                None => tr(lang, "нет", "none"),
             };
             let ostim_s = if rt.ostim_scene_active {
-                "в сцене"
+                tr(lang, "в сцене", "in scene")
             } else if rt.ostim_api_connected {
-                "готов (C-ABI)"
+                tr(lang, "готов (C-ABI)", "ready (C-ABI)")
             } else {
-                "фолбэк (log)"
+                tr(lang, "фолбэк (log)", "fallback (log)")
             };
+            let s_u = tr(lang, "с", "s");
             let items = [
-                ("Педов рядом", format!("{}", rt.last_ped_count)),
+                (tr(lang, "Педов рядом", "Nearby peds"), format!("{}", rt.last_ped_count)),
                 ("OStimGTA", ostim_s.to_string()),
-                ("Нетерпение (>=90%)", format!("{:.0}с", st.peak_impatience_sec)),
-                ("Стамина", format!("{:.2}x", rt.last_stamina_mult)),
-                ("Контакт / Подкат", approach_s),
-                ("Флирт NPC↔NPC", flirt_s.to_string()),
+                (tr(lang, "Нетерпение (>=90%)", "Impatience (>=90%)"), format!("{:.0}{s_u}", st.peak_impatience_sec)),
+                (tr(lang, "Стамина", "Stamina"), format!("{:.2}x", rt.last_stamina_mult)),
+                (tr(lang, "Контакт / Подкат", "Contact / Approach"), approach_s),
+                (tr(lang, "Флирт NPC↔NPC", "NPC↔NPC Flirt"), flirt_s.to_string()),
             ];
             for (i, (k, v)) in items.iter().enumerate() {
                 let cx = ix + 0.012 + ((i % 2) as f32) * (col_w - 0.008);
@@ -1375,49 +1685,27 @@ pub(crate) fn render_menu(rt: &Runtime, clock: &str) {
                 text_f(v, cx + col_w - 0.026, ry_i, 0.0112, COL_TEXT, 2, FONT_HEAD);
             }
 
-            // Быстрые переключатели
             let sy3 = wy + wh + 0.014;
-            draw_section_header(ix, sy3, iw, "БЫСТРЫЕ ПЕРЕКЛЮЧАТЕЛИ");
+            draw_section_header(ix, sy3, iw, tr(lang, "БЫСТРЫЙ ОВЕРРАЙД ЗОНЫ", "QUICK ZONE OVERRIDE"));
             let r_y = sy3 + 0.019;
             draw_menu_row(
                 ix,
                 r_y,
                 iw,
-                0.032,
+                0.034,
                 rt.cursor == 0,
-                "Зона (ручной оверрайд)",
-                RowRight::Text(zone_label_opt(rt.manual_zone), COL_INFO),
+                tr(lang, "Зона (ручной оверрайд)", "Zone (manual override)"),
+                RowRight::Text(zone_label_opt(rt.manual_zone, lang), COL_INFO),
+                lang,
             );
-            draw_menu_row(
-                ix,
-                r_y + 0.037,
-                iw,
-                0.032,
-                rt.cursor == 1,
-                "Пауза адреналина (тест)",
-                RowRight::Toggle(st.adrenaline_active),
-            );
-
-            // Мини-лента событий
-            let sy4 = r_y + 0.082;
-            draw_section_header(ix, sy4, iw, "ПОСЛЕДНИЕ СОБЫТИЯ");
-            let ly = sy4 + 0.018;
-            let lh = 0.148;
-            draw_panel(ix, ly, iw, lh, 0.007, COL_CARD_ALT, COL_BORDER_SOFT);
-            if rt.events_log.is_empty() {
-                text_f("Пока событий нет", ix + 0.012, ly + 0.014, 0.0115, COL_TEXT_MUTED, 0, FONT_LIGHT);
-            } else {
-                for (i, line) in rt.events_log.iter().take(6).enumerate() {
-                    text_f(line, ix + 0.010, ly + 0.009 + (i as f32) * 0.022, 0.0112, log_line_color(line), 0, FONT_LIGHT);
-                }
-            }
         }
 
         MenuTab::Heroes => {
             let h_edit = rt.ui_hero_edit;
             let active_idx = if h_edit == HeroId::Lucia { 0 } else { 1 };
-            draw_section_header(ix, cy, iw, "ВЫБОР ПРОФИЛЯ ДЛЯ НАСТРОЙКИ");
-            draw_segmented_row(ix, cy + 0.019, iw, 0.030, rt.cursor == 0, &["ЛЮСИЯ", "ДЖЕЙСОН"], active_idx);
+            draw_section_header(ix, cy, iw, tr(lang, "ВЫБОР ПРОФИЛЯ ДЛЯ НАСТРОЙКИ", "SELECT PROFILE TO CONFIGURE"));
+            let segs = [tr(lang, "ЛЮСИЯ", "LUCIA"), tr(lang, "ДЖЕЙСОН", "JASON")];
+            draw_segmented_row(ix, cy + 0.019, iw, 0.030, rt.cursor == 0, &segs, active_idx);
 
             let st = match h_edit {
                 HeroId::Lucia => &core.engine.store.lucia,
@@ -1430,7 +1718,7 @@ pub(crate) fn render_menu(rt: &Runtime, clock: &str) {
             let h_sex = if h_edit == HeroId::Lucia { Sex::Female } else { Sex::Male };
             draw_heart_meter(ix + 0.022, card_y2 + card_h2 * 0.5, 0.011, 0.017, h_sex, st.arousal, accent);
             text_f(
-                &format!("{}  ({:.1}%)", hero_name(h_edit), st.arousal),
+                &format!("{}  ({:.1}%)", hero_name(h_edit, lang), st.arousal),
                 ix + 0.042,
                 card_y2 + 0.010,
                 0.016,
@@ -1439,7 +1727,13 @@ pub(crate) fn render_menu(rt: &Runtime, clock: &str) {
                 FONT_HEAD,
             );
             text_f(
-                &format!("Стадия: {}   ·   Либидо: {:.1}", st.stage().label_ru(), st.libido),
+                &format!(
+                    "{}: {}   ·   {}: {:.1}",
+                    tr(lang, "Стадия", "Stage"),
+                    st.stage().label(lang),
+                    tr(lang, "Либидо", "Libido"),
+                    st.libido
+                ),
                 ix + 0.042,
                 card_y2 + 0.034,
                 0.0118,
@@ -1447,8 +1741,17 @@ pub(crate) fn render_menu(rt: &Runtime, clock: &str) {
                 0,
                 FONT_UI,
             );
+            let m_u = tr(lang, "м", "m");
+            let s_u = tr(lang, "с", "s");
             text_f(
-                &format!("AG: {:.0}м  ·  Серия: {}  ·  Нетерп.: {:.0}с", st.afterglow_remaining_min, st.session_count, st.peak_impatience_sec),
+                &format!(
+                    "AG: {:.0}{m_u}  ·  {}: {}  ·  {}: {:.0}{s_u}",
+                    st.afterglow_remaining_min,
+                    tr(lang, "Серия", "Streak"),
+                    st.session_count,
+                    tr(lang, "Нетерп.", "Impat."),
+                    st.peak_impatience_sec
+                ),
                 ix + iw - 0.012,
                 card_y2 + 0.022,
                 0.0112,
@@ -1459,7 +1762,7 @@ pub(crate) fn render_menu(rt: &Runtime, clock: &str) {
 
             let p = core.engine.config.hero(h_edit);
             let s1 = card_y2 + card_h2 + 0.018;
-            draw_section_header(ix, s1, iw, "ФИЗИОЛОГИЯ И ВЫНОСЛИВОСТЬ");
+            draw_section_header(ix, s1, iw, tr(lang, "ФИЗИОЛОГИЯ И ВЫНОСЛИВОСТЬ", "PHYSIOLOGY & ENDURANCE"));
             let r_h = 0.036;
             let r_gap = 0.042;
             draw_menu_row(
@@ -1468,8 +1771,9 @@ pub(crate) fn render_menu(rt: &Runtime, clock: &str) {
                 iw,
                 r_h,
                 rt.cursor == 1,
-                "Выносливость",
+                tr(lang, "Выносливость", "Endurance"),
                 RowRight::Slider(&format!("{:.2}x", p.endurance_mult), (p.endurance_mult - 0.3) / 2.2, accent),
+                lang,
             );
             draw_menu_row(
                 ix,
@@ -1477,76 +1781,85 @@ pub(crate) fn render_menu(rt: &Runtime, clock: &str) {
                 iw,
                 r_h,
                 rt.cursor == 2,
-                "Либидо (база / текущее)",
+                tr(lang, "Либидо (база / текущее)", "Libido (base / current)"),
                 RowRight::Slider(&format!("{:.0}", p.initial_libido), p.initial_libido / 100.0, accent),
+                lang,
             );
             draw_menu_row(
                 ix,
                 s1 + 0.020 + r_gap * 2.0,
                 iw,
                 r_h,
-                rt.cursor == 5,
-                "Рост либидо / сутки воздерж.",
+                rt.cursor == 3,
+                tr(lang, "Рост либидо / сутки воздерж.", "Libido gain / abstinent day"),
                 RowRight::Slider(&format!("+{:.1}", p.libido_grow_per_day), p.libido_grow_per_day / 30.0, COL_OK),
+                lang,
             );
             draw_menu_row(
                 ix,
                 s1 + 0.020 + r_gap * 3.0,
                 iw,
                 r_h,
-                rt.cursor == 6,
-                "Спад либидо за разрядку",
+                rt.cursor == 4,
+                tr(lang, "Спад либидо за разрядку", "Libido dip per release"),
                 RowRight::Slider(&format!("-{:.1}", p.libido_dip_per_release), p.libido_dip_per_release / 20.0, COL_WARN),
+                lang,
             );
 
             let s2 = s1 + 0.020 + r_gap * 4.0 + 0.014;
-            draw_section_header(ix, s2, iw, "ПРИТЯЖЕНИЕ (РЕАКЦИЯ НА ОДЕЖДУ РЯДОМ)");
+            draw_section_header(ix, s2, iw, tr(lang, "ПРИТЯЖЕНИЕ (РЕАКЦИЯ НА ОДЕЖДУ РЯДОМ)", "ATTRACTION (NEARBY OUTFITS)"));
             draw_menu_row(
                 ix,
                 s2 + 0.020,
                 iw,
                 r_h,
-                rt.cursor == 3,
-                "Вес реакции на мужчин (М)",
+                rt.cursor == 5,
+                tr(lang, "Вес реакции на мужчин (М)", "Male attraction weight (M)"),
                 RowRight::Slider(&format!("{:.2}x", p.nearby_male_weight), p.nearby_male_weight / 3.0, 0x67C1FFFF),
+                lang,
             );
             draw_menu_row(
                 ix,
                 s2 + 0.020 + r_gap,
                 iw,
                 r_h,
-                rt.cursor == 4,
-                "Вес реакции на женщин (Ж)",
+                rt.cursor == 6,
+                tr(lang, "Вес реакции на женщин (Ж)", "Female attraction weight (F)"),
                 RowRight::Slider(&format!("{:.2}x", p.nearby_female_weight), p.nearby_female_weight / 3.0, 0xFF7FA8FF),
+                lang,
             );
         }
 
         MenuTab::Settings => {
-            draw_section_header(ix, cy, iw, "РАЗДЕЛ НАСТРОЕК");
-            draw_segmented_row(ix, cy + 0.019, iw, 0.030, rt.cursor == 0, SETTINGS_CAT_NAMES, rt.settings_cat);
+            let cats = settings_cats(lang);
+            draw_section_header(ix, cy, iw, tr(lang, "РАЗДЕЛ НАСТРОЕК", "SETTINGS CATEGORY"));
+            draw_segmented_row(ix, cy + 0.019, iw, 0.030, rt.cursor == 0, cats, rt.settings_cat);
 
             let cfg = &core.engine.config;
             let s1 = cy + 0.064;
             let r_h = 0.034;
             let r_gap = 0.039;
-            draw_section_header(ix, s1, iw, SETTINGS_CAT_NAMES[rt.settings_cat]);
+            draw_section_header(ix, s1, iw, cats[rt.settings_cat]);
             let base = s1 + 0.022;
+            let m_u = tr(lang, "м", "m");
+            let s_u = tr(lang, "с", "s");
 
             match rt.settings_cat {
                 0 => {
                     let idle_s = match cfg.idle_mode {
-                        IdleMode::SlowGrow => "Медленный рост",
-                        IdleMode::Freeze => "Заморозка",
+                        IdleMode::SlowGrow => tr(lang, "Медленный рост", "Slow Grow"),
+                        IdleMode::Freeze => tr(lang, "Заморозка", "Freeze"),
                     };
-                    draw_menu_row(ix, base, iw, r_h, rt.cursor == 1, "В покое (без триггеров)", RowRight::Text(idle_s, COL_INFO));
+                    draw_menu_row(ix, base, iw, r_h, rt.cursor == 1, tr(lang, "В покое (без триггеров)", "Idle behavior (no triggers)"), RowRight::Text(idle_s, COL_INFO), lang);
                     draw_menu_row(
                         ix,
                         base + r_gap,
                         iw,
                         r_h,
                         rt.cursor == 2,
-                        "Базовый рост / игровой час",
+                        tr(lang, "Базовый рост / игровой час", "Base growth / game hour"),
                         RowRight::Slider(&format!("{:.1}", cfg.base_grow_per_game_hour), cfg.base_grow_per_game_hour / 60.0, COL_ACCENT),
+                        lang,
                     );
                     draw_menu_row(
                         ix,
@@ -1554,8 +1867,9 @@ pub(crate) fn render_menu(rt: &Runtime, clock: &str) {
                         iw,
                         r_h,
                         rt.cursor == 3,
-                        "Базовый Afterglow (мин)",
-                        RowRight::Slider(&format!("{:.0}м", cfg.base_afterglow_min), (cfg.base_afterglow_min - 5.0) / 355.0, COL_INFO),
+                        tr(lang, "Базовый Afterglow (мин)", "Base Afterglow (min)"),
+                        RowRight::Slider(&format!("{:.0}{m_u}", cfg.base_afterglow_min), (cfg.base_afterglow_min - 5.0) / 355.0, COL_INFO),
+                        lang,
                     );
                     draw_menu_row(
                         ix,
@@ -1563,12 +1877,13 @@ pub(crate) fn render_menu(rt: &Runtime, clock: &str) {
                         iw,
                         r_h,
                         rt.cursor == 4,
-                        "Хвост адреналина (сек)",
-                        RowRight::Slider(&format!("{:.0}с", cfg.adrenaline_tail_sec), cfg.adrenaline_tail_sec / 60.0, COL_WARN),
+                        tr(lang, "Хвост адреналина (сек)", "Adrenaline tail (sec)"),
+                        RowRight::Slider(&format!("{:.0}{s_u}", cfg.adrenaline_tail_sec), cfg.adrenaline_tail_sec / 60.0, COL_WARN),
+                        lang,
                     );
-                    draw_menu_row(ix, base + r_gap * 4.0, iw, r_h, rt.cursor == 5, "Тяжёлый разгон к 100%", RowRight::Toggle(cfg.high_arousal_taper_enabled));
-                    draw_menu_row(ix, base + r_gap * 5.0, iw, r_h, rt.cursor == 6, "Пик >88% только от стимулов", RowRight::Toggle(cfg.hard_peak_requires_stimulus));
-                    draw_menu_row(ix, base + r_gap * 6.0, iw, r_h, rt.cursor == 7, "Авто-выход на пределе выносл.", RowRight::Toggle(cfg.auto_exit_scene_on_limit));
+                    draw_menu_row(ix, base + r_gap * 4.0, iw, r_h, rt.cursor == 5, tr(lang, "Тяжёлый разгон к 100%", "Hard taper above 65%"), RowRight::Toggle(cfg.high_arousal_taper_enabled), lang);
+                    draw_menu_row(ix, base + r_gap * 5.0, iw, r_h, rt.cursor == 6, tr(lang, "Пик >88% только от стимулов", "Peak >88% needs stimuli"), RowRight::Toggle(cfg.hard_peak_requires_stimulus), lang);
+                    draw_menu_row(ix, base + r_gap * 6.0, iw, r_h, rt.cursor == 7, tr(lang, "Авто-выход на пределе выносл.", "Auto-exit scene on limit"), RowRight::Toggle(cfg.auto_exit_scene_on_limit), lang);
                 }
                 1 => {
                     draw_menu_row(
@@ -1577,74 +1892,70 @@ pub(crate) fn render_menu(rt: &Runtime, clock: &str) {
                         iw,
                         r_h,
                         rt.cursor == 1,
-                        "Шанс пикового NPC",
+                        tr(lang, "Шанс пикового NPC", "Rare peak NPC chance"),
                         RowRight::Slider(&format!("{:.0}%", cfg.npc_rare_peak_chance * 100.0), cfg.npc_rare_peak_chance, COL_ACCENT),
+                        lang,
                     );
-                    draw_menu_row(ix, base + r_gap, iw, r_h, rt.cursor == 2, "Взаимная искра (оба >=50%)", RowRight::Toggle(cfg.mutual_enabled));
+                    draw_menu_row(ix, base + r_gap, iw, r_h, rt.cursor == 2, tr(lang, "Взаимная искра (оба >=50%)", "Mutual Spark (both >=50%)"), RowRight::Toggle(cfg.mutual_enabled), lang);
                     draw_menu_row(
                         ix,
                         base + r_gap * 2.0,
                         iw,
                         r_h,
                         rt.cursor == 3,
-                        "Шанс взаимной искры",
+                        tr(lang, "Шанс взаимной искры", "Mutual Spark chance"),
                         RowRight::Slider(&format!("{:.0}%", cfg.mutual_chance * 100.0), cfg.mutual_chance, COL_ACCENT),
+                        lang,
                     );
-                    draw_menu_row(ix, base + r_gap * 3.0, iw, r_h, rt.cursor == 4, "Инициатива NPC (подходят сами)", RowRight::Toggle(cfg.npc_initiative_enabled));
+                    draw_menu_row(ix, base + r_gap * 3.0, iw, r_h, rt.cursor == 4, tr(lang, "Инициатива NPC (подходят сами)", "NPC Initiative (auto-approach)"), RowRight::Toggle(cfg.npc_initiative_enabled), lang);
                     draw_menu_row(
                         ix,
                         base + r_gap * 4.0,
                         iw,
                         r_h,
                         rt.cursor == 5,
-                        "Порог инициативы NPC",
+                        tr(lang, "Порог инициативы NPC", "NPC Initiative threshold"),
                         RowRight::Slider(
                             &format!("{:.0}%", cfg.npc_initiative_min_arousal),
                             (cfg.npc_initiative_min_arousal - 50.0) / 50.0,
                             COL_WARN,
                         ),
+                        lang,
                     );
-                    draw_menu_row(ix, base + r_gap * 5.0, iw, r_h, rt.cursor == 6, "Флирт NPC между собой", RowRight::Toggle(cfg.npc_flirt_enabled));
+                    draw_menu_row(ix, base + r_gap * 5.0, iw, r_h, rt.cursor == 6, tr(lang, "Флирт NPC между собой", "Autonomous NPC↔NPC flirt"), RowRight::Toggle(cfg.npc_flirt_enabled), lang);
                 }
                 2 => {
-                    draw_menu_row(ix, base, iw, r_h, rt.cursor == 1, "HUD героя", RowRight::Text(display_label_ru(cfg.hero_hud_mode), COL_INFO));
-                    draw_menu_row(ix, base + r_gap, iw, r_h, rt.cursor == 2, "HUD NPC рядом", RowRight::Text(display_label_ru(cfg.npc_hud_mode), COL_INFO));
-                    draw_menu_row(ix, base + r_gap * 2.0, iw, r_h, rt.cursor == 3, "Виньетка пика (>=90%)", RowRight::Toggle(cfg.peak_fx_enabled));
-                    draw_menu_row(ix, base + r_gap * 3.0, iw, r_h, rt.cursor == 4, "Метки NPC над головой (дебаг)", RowRight::Toggle(cfg.npc_overhead_debug));
-                    draw_menu_row(ix, base + r_gap * 4.0, iw, r_h, rt.cursor == 5, "Подсказка звонка напарнику [K]", RowRight::Toggle(cfg.partner_calls_enabled));
+                    draw_menu_row(ix, base, iw, r_h, rt.cursor == 1, tr(lang, "HUD героя", "Hero HUD mode"), RowRight::Text(display_label(cfg.hero_hud_mode, lang), COL_INFO), lang);
+                    draw_menu_row(ix, base + r_gap, iw, r_h, rt.cursor == 2, tr(lang, "HUD NPC рядом", "Nearby NPC HUD"), RowRight::Text(display_label(cfg.npc_hud_mode, lang), COL_INFO), lang);
+                    draw_menu_row(ix, base + r_gap * 2.0, iw, r_h, rt.cursor == 3, tr(lang, "Процент внутри сердца HUD", "Show % inside HUD heart"), RowRight::Toggle(cfg.hero_hud_show_percent), lang);
+                    draw_menu_row(ix, base + r_gap * 3.0, iw, r_h, rt.cursor == 4, tr(lang, "Виньетка пика (>=90%)", "Peak screen vignette (>=90%)"), RowRight::Toggle(cfg.peak_fx_enabled), lang);
+                    draw_menu_row(ix, base + r_gap * 4.0, iw, r_h, rt.cursor == 5, tr(lang, "Подсказка звонка напарнику [K]", "Partner call hint [K]"), RowRight::Toggle(cfg.partner_calls_enabled), lang);
+                    let h_u = tr(lang, "ч", "h");
                     draw_menu_row(
                         ix,
                         base + r_gap * 5.0,
                         iw,
                         r_h,
                         rt.cursor == 6,
-                        "Интервал звонка напарнику",
-                        RowRight::Slider(&format!("{:.0} ч", cfg.partner_call_cooldown_hours), (cfg.partner_call_cooldown_hours - 1.0) / 71.0, COL_WARN),
+                        tr(lang, "Интервал звонка напарнику", "Partner call cooldown"),
+                        RowRight::Slider(&format!("{:.0} {h_u}", cfg.partner_call_cooldown_hours), (cfg.partner_call_cooldown_hours - 1.0) / 71.0, COL_WARN),
+                        lang,
                     );
-                    draw_menu_row(ix, base + r_gap * 6.0, iw, r_h, rt.cursor == 7, "Процент внутри сердца HUD", RowRight::Toggle(cfg.hero_hud_show_percent));
                 }
                 _ => {
-                    let menu_kv = if rt.waiting_rebind_target == 1 {
-                        "НАЖМИТЕ КЛАВИШУ... (Esc)".to_string()
-                    } else {
-                        key_name(cfg.menu_vk)
-                    };
-                    let app_kv = if rt.waiting_rebind_target == 2 {
-                        "НАЖМИТЕ КЛАВИШУ... (Esc)".to_string()
-                    } else {
-                        key_name(cfg.approach_vk)
-                    };
-                    draw_menu_row(ix, base, iw, r_h, rt.cursor == 1, "Клавиша открытия меню", RowRight::Action(&menu_kv));
-                    draw_menu_row(ix, base + r_gap, iw, r_h, rt.cursor == 2, "Клавиша подката к NPC", RowRight::Action(&app_kv));
-                    draw_menu_row(ix, base + r_gap * 2.0, iw, r_h, rt.cursor == 3, "Сохранить PulseArousal.ini сейчас", RowRight::Action("СОХРАНИТЬ"));
+                    let wait_txt = tr(lang, "НАЖМИТЕ КЛАВИШУ... (Esc)", "PRESS ANY KEY... (Esc)");
+                    let menu_kv = if rt.waiting_rebind_target == 1 { wait_txt.to_string() } else { key_name(cfg.menu_vk) };
+                    let app_kv = if rt.waiting_rebind_target == 2 { wait_txt.to_string() } else { key_name(cfg.approach_vk) };
+                    draw_menu_row(ix, base, iw, r_h, rt.cursor == 1, tr(lang, "Клавиша открытия меню", "Menu toggle key"), RowRight::Action(&menu_kv), lang);
+                    draw_menu_row(ix, base + r_gap, iw, r_h, rt.cursor == 2, tr(lang, "Клавиша подката к NPC", "NPC approach key"), RowRight::Action(&app_kv), lang);
+                    draw_menu_row(ix, base + r_gap * 2.0, iw, r_h, rt.cursor == 3, tr(lang, "Сохранить PulseArousal.ini сейчас", "Save PulseArousal.ini now"), RowRight::Action(tr(lang, "СОХРАНИТЬ", "SAVE")), lang);
                 }
             }
 
-            // Небольшая карточка-справка по файлу настроек внизу вкладки
             draw_panel(ix, y + h - 0.145, iw, 0.048, 0.007, COL_CARD_ALT, COL_BORDER_SOFT);
-            text_f("Автосохранение", ix + 0.012, y + h - 0.138, 0.0112, COL_OK, 0, FONT_HEAD);
+            text_f(tr(lang, "Автосохранение", "Auto-Save"), ix + 0.012, y + h - 0.138, 0.0112, COL_OK, 0, FONT_HEAD);
             text_f(
-                "Все изменения сразу записываются в mods\\PulseArousal.ini",
+                tr(lang, "Все изменения сразу записываются в mods\\PulseArousal.ini", "All changes are immediately saved to mods\\PulseArousal.ini"),
                 ix + 0.012,
                 y + h - 0.119,
                 0.011,
@@ -1655,16 +1966,17 @@ pub(crate) fn render_menu(rt: &Runtime, clock: &str) {
         }
 
         MenuTab::Npc => {
-            draw_section_header(ix, cy, iw, "БЛИЖАЙШИЙ NPC");
+            draw_section_header(ix, cy, iw, tr(lang, "БЛИЖАЙШИЙ NPC", "NEAREST NPC"));
             let nc_y = cy + 0.019;
             let nc_h = 0.062;
+            let m_u = tr(lang, "м", "m");
             if let Some(key) = rt.focus_npc.key {
                 if let Some(st) = core.engine.get_state(key) {
                     let col = stage_color(st.stage(), st.is_adrenaline_paused(), st.in_afterglow());
                     draw_panel(ix, nc_y, iw, nc_h, 0.008, COL_CARD, (col & 0xFFFFFF00) | 0x66);
                     draw_heart_meter(ix + 0.022, nc_y + nc_h * 0.5, 0.011, 0.017, st.meta.sex, st.arousal, col);
                     text_f(
-                        &format!("{} · {:.1}м · {}", sex_label(st.meta.sex), rt.focus_npc.distance, st.stage().label_ru()),
+                        &format!("{} · {:.1}{m_u} · {}", sex_label(st.meta.sex, lang), rt.focus_npc.distance, st.stage().label(lang)),
                         ix + 0.040,
                         nc_y + 0.010,
                         0.0135,
@@ -1673,13 +1985,22 @@ pub(crate) fn render_menu(rt: &Runtime, clock: &str) {
                         FONT_HEAD,
                     );
                     text_f(&format!("{:.1}%", st.arousal), ix + iw - 0.012, nc_y + 0.008, 0.019, col, 2, FONT_HEAD);
-                    let mut meta_s = format!(
-                        "старт: {}  ·  AG: {:.0}м  ·  pin: {}  ·  одежда: {} шт.",
-                        st.start_reason,
-                        st.afterglow_remaining_min,
-                        if st.pinned { "ДА" } else { "нет" },
-                        rt.focus_npc.worn_count
-                    );
+                    let mut meta_s = match lang {
+                        Language::Ru => format!(
+                            "старт: {}  ·  AG: {:.0}м  ·  pin: {}  ·  одежда: {} шт.",
+                            st.start_reason,
+                            st.afterglow_remaining_min,
+                            if st.pinned { "ДА" } else { "нет" },
+                            rt.focus_npc.worn_count
+                        ),
+                        Language::En => format!(
+                            "init: {}  ·  AG: {:.0}m  ·  pin: {}  ·  worn: {}",
+                            st.start_reason,
+                            st.afterglow_remaining_min,
+                            if st.pinned { "YES" } else { "no" },
+                            rt.focus_npc.worn_count
+                        ),
+                    };
                     if !rt.focus_npc.worn_samples.is_empty() {
                         meta_s.push_str("  ");
                         for (c, it) in rt.focus_npc.worn_samples.iter().take(2) {
@@ -1690,38 +2011,50 @@ pub(crate) fn render_menu(rt: &Runtime, clock: &str) {
                 }
             } else {
                 draw_panel(ix, nc_y, iw, nc_h, 0.008, COL_CARD_ALT, COL_BORDER_SOFT);
-                text_f("Рядом нет подходящих взрослых NPC", ix + iw * 0.5, nc_y + 0.024, 0.0128, COL_TEXT_MUTED, 1, FONT_LIGHT);
+                text_f(
+                    tr(lang, "Рядом нет подходящих взрослых NPC", "No eligible adult NPCs nearby"),
+                    ix + iw * 0.5,
+                    nc_y + 0.024,
+                    0.0128,
+                    COL_TEXT_MUTED,
+                    1,
+                    FONT_LIGHT,
+                );
             }
 
             let is_pinned = matches!(rt.focus_npc.key, Some(ActorKey::Npc(id)) if core.engine.store.pinned.contains_key(&id));
             let s1 = nc_y + nc_h + 0.014;
-            draw_section_header(ix, s1, iw, "УПРАВЛЕНИЕ БЛИЖАЙШИМ NPC");
+            draw_section_header(ix, s1, iw, tr(lang, "УПРАВЛЕНИЕ БЛИЖАЙШИМ NPC", "NEAREST NPC CONTROLS"));
             let r_h = 0.030;
             let r_gap = 0.035;
-            draw_menu_row(ix, s1 + 0.018, iw, r_h, rt.cursor == 0, "Закрепить в памяти (Pin)", RowRight::Toggle(is_pinned));
-            draw_menu_row(ix, s1 + 0.018 + r_gap, iw, r_h, rt.cursor == 1, "Сбросить возбуждение", RowRight::Action("= 0%"));
-            draw_menu_row(ix, s1 + 0.018 + r_gap * 2.0, iw, r_h, rt.cursor == 2, "Задать максимум (сброс AG)", RowRight::Action("= 100%"));
-            draw_menu_row(ix, s1 + 0.018 + r_gap * 3.0, iw, r_h, rt.cursor == 3, "Тест разрядки NPC", RowRight::Action("ПУСК"));
+            draw_menu_row(ix, s1 + 0.018, iw, r_h, rt.cursor == 0, tr(lang, "Закрепить в памяти (Pin)", "Pin in memory"), RowRight::Toggle(is_pinned), lang);
+            draw_menu_row(ix, s1 + 0.018 + r_gap, iw, r_h, rt.cursor == 1, tr(lang, "Сбросить возбуждение", "Reset arousal"), RowRight::Action("= 0%"), lang);
+            draw_menu_row(ix, s1 + 0.018 + r_gap * 2.0, iw, r_h, rt.cursor == 2, tr(lang, "Задать максимум (сброс AG)", "Set max (clear AG)"), RowRight::Action("= 100%"), lang);
+            draw_menu_row(ix, s1 + 0.018 + r_gap * 3.0, iw, r_h, rt.cursor == 3, tr(lang, "Тест разрядки NPC", "Test NPC release"), RowRight::Action(tr(lang, "ПУСК", "RUN")), lang);
 
             let s2 = s1 + 0.018 + r_gap * 4.0 + 0.012;
-            draw_section_header(ix, s2, iw, "СПАВН И КЕШ МАССОВКИ");
-            draw_menu_row(ix, s2 + 0.018, iw, r_h, rt.cursor == 4, "Спавн (Ж) · ←/→ модель", RowRight::Action(FEMALE_SPAWNS[rt.spawn_f_idx].1));
-            draw_menu_row(ix, s2 + 0.018 + r_gap, iw, r_h, rt.cursor == 5, "Спавн (М) · ←/→ модель", RowRight::Action(MALE_SPAWNS[rt.spawn_m_idx].1));
-            let aroused_lbl = if rt.spawn_aroused_male { "М · 100%" } else { "Ж · 100%" };
-            draw_menu_row(ix, s2 + 0.018 + r_gap * 2.0, iw, r_h, rt.cursor == 6, "Спавн возбуждённого · ←/→ пол", RowRight::Action(aroused_lbl));
-            draw_menu_row(ix, s2 + 0.018 + r_gap * 3.0, iw, r_h, rt.cursor == 7, "Спавн пары флирта (Ж+М)", RowRight::Action("ПАРА 100%"));
-            draw_menu_row(ix, s2 + 0.018 + r_gap * 4.0, iw, r_h, rt.cursor == 8, "Очистить LRU-кеш массовки", RowRight::Action("ОЧИСТИТЬ"));
+            draw_section_header(ix, s2, iw, tr(lang, "СПАВН И КЕШ МАССОВКИ", "SPAWN & CROWD CACHE"));
+            draw_menu_row(ix, s2 + 0.018, iw, r_h, rt.cursor == 4, tr(lang, "Спавн (Ж) · ←/→ модель", "Spawn (F) · ←/→ model"), RowRight::Action(FEMALE_SPAWNS[rt.spawn_f_idx].1), lang);
+            draw_menu_row(ix, s2 + 0.018 + r_gap, iw, r_h, rt.cursor == 5, tr(lang, "Спавн (М) · ←/→ модель", "Spawn (M) · ←/→ model"), RowRight::Action(MALE_SPAWNS[rt.spawn_m_idx].1), lang);
+            let aroused_lbl = if rt.spawn_aroused_male {
+                tr(lang, "М · 100%", "M · 100%")
+            } else {
+                tr(lang, "Ж · 100%", "F · 100%")
+            };
+            draw_menu_row(ix, s2 + 0.018 + r_gap * 2.0, iw, r_h, rt.cursor == 6, tr(lang, "Спавн возбуждённого · ←/→ пол", "Spawn aroused · ←/→ sex"), RowRight::Action(aroused_lbl), lang);
+            draw_menu_row(ix, s2 + 0.018 + r_gap * 3.0, iw, r_h, rt.cursor == 7, tr(lang, "Спавн пары флирта (Ж+М)", "Spawn flirting pair (F+M)"), RowRight::Action(tr(lang, "ПАРА 100%", "PAIR 100%")), lang);
+            draw_menu_row(ix, s2 + 0.018 + r_gap * 4.0, iw, r_h, rt.cursor == 8, tr(lang, "Очистить LRU-кеш массовки", "Clear crowd LRU cache"), RowRight::Action(tr(lang, "ОЧИСТИТЬ", "CLEAR")), lang);
 
-            // Компактная тех. телеметрия
             let ty_st = y + h - 0.118;
             draw_panel(ix, ty_st, iw, 0.036, 0.006, COL_CARD_ALT, COL_BORDER_SOFT);
             let caps = ostim_bridge::capabilities();
-            let bg_s = if ostim_bridge::can_start_background_scene() { "ДА" } else { "НЕТ" };
+            let bg_s = if ostim_bridge::can_start_background_scene() { tr(lang, "ДА", "YES") } else { tr(lang, "НЕТ", "NO") };
+            let hold_s = if rt.held_npc.is_some() { tr(lang, "ДА", "YES") } else { tr(lang, "нет", "no") };
             let stat_line = format!(
                 "pin:{} · crowd:{} · hold:{} · OStim BG:{} (0x{:X}) · W2S({}):{}/{}",
                 core.engine.store.pinned_len(),
                 core.engine.store.crowd_len(),
-                if rt.held_npc.is_some() { "ДА" } else { "нет" },
+                hold_s,
                 bg_s,
                 caps,
                 rt.w2s_mode,
@@ -1734,50 +2067,79 @@ pub(crate) fn render_menu(rt: &Runtime, clock: &str) {
         MenuTab::Debug => {
             let st = core.engine.get_state(hk).unwrap();
             let s0 = cy;
-            draw_section_header(ix, s0, iw, "ТЕКУЩИЕ ПОКАЗАТЕЛИ ПИКА");
-            draw_panel(ix, s0 + 0.019, iw, 0.044, 0.007, COL_CARD_ALT, COL_BORDER_SOFT);
+            draw_section_header(ix, s0, iw, tr(lang, "ТЕКУЩИЕ ПОКАЗАТЕЛИ ПИКА", "PEAK TELEMETRY"));
+            draw_panel(ix, s0 + 0.019, iw, 0.042, 0.007, COL_CARD_ALT, COL_BORDER_SOFT);
             let peak_col = if st.arousal >= 90.0 { COL_ACCENT } else { COL_TEXT_DIM };
+            let s_u = tr(lang, "с", "s");
+            let m_u = tr(lang, "м", "m");
             text_f(
                 &format!(
-                    "Нетерпение (>=90%): {:.0}с   ·   Стамина: {:.2}x   ·   AG: {:.0}/{:.0}м",
-                    st.peak_impatience_sec, rt.last_stamina_mult, st.afterglow_remaining_min, st.afterglow_total_min
+                    "{}: {:.0}{s_u}   ·   {}: {:.2}x   ·   AG: {:.0}/{:.0}{m_u}",
+                    tr(lang, "Нетерпение (>=90%)", "Impatience (>=90%)"),
+                    st.peak_impatience_sec,
+                    tr(lang, "Стамина", "Stamina"),
+                    rt.last_stamina_mult,
+                    st.afterglow_remaining_min,
+                    st.afterglow_total_min
                 ),
                 ix + iw * 0.5,
-                s0 + 0.034,
-                0.0118,
+                s0 + 0.032,
+                0.0116,
                 peak_col,
                 1,
                 FONT_HEAD,
             );
 
-            let s1 = s0 + 0.078;
-            draw_section_header(ix, s1, iw, "БЫСТРОЕ ИЗМЕНЕНИЕ ВОЗБУЖДЕНИЯ");
-            let r_h = 0.038;
-            let r_gap = 0.045;
-            draw_menu_row(ix, s1 + 0.022, iw, r_h, rt.cursor == 0, "Изменить возбуждение (←/→)", RowRight::Text("±10%", COL_INFO));
-            draw_menu_row(ix, s1 + 0.022 + r_gap, iw, r_h, rt.cursor == 1, "Изменить возбуждение (←/→)", RowRight::Text("±25%", COL_INFO));
-            draw_menu_row(ix, s1 + 0.022 + r_gap * 2.0, iw, r_h, rt.cursor == 2, "Сбросить возбуждение", RowRight::Action("= 0%"));
-            draw_menu_row(ix, s1 + 0.022 + r_gap * 3.0, iw, r_h, rt.cursor == 3, "Задать максимум (сброс AG)", RowRight::Action("= 100%"));
+            let s1 = s0 + 0.072;
+            draw_section_header(ix, s1, iw, tr(lang, "БЫСТРОЕ ИЗМЕНЕНИЕ ВОЗБУЖДЕНИЯ", "QUICK AROUSAL ADJUST"));
+            let r_h = 0.032;
+            let r_gap = 0.037;
+            draw_menu_row(ix, s1 + 0.020, iw, r_h, rt.cursor == 0, tr(lang, "Изменить возбуждение (←/→)", "Adjust arousal (←/→)"), RowRight::Text("±10%", COL_INFO), lang);
+            draw_menu_row(ix, s1 + 0.020 + r_gap, iw, r_h, rt.cursor == 1, tr(lang, "Изменить возбуждение (←/→)", "Adjust arousal (←/→)"), RowRight::Text("±25%", COL_INFO), lang);
+            draw_menu_row(ix, s1 + 0.020 + r_gap * 2.0, iw, r_h, rt.cursor == 2, tr(lang, "Сбросить возбуждение", "Reset arousal"), RowRight::Action("= 0%"), lang);
+            draw_menu_row(ix, s1 + 0.020 + r_gap * 3.0, iw, r_h, rt.cursor == 3, tr(lang, "Задать максимум (сброс AG)", "Set max (clear AG)"), RowRight::Action("= 100%"), lang);
 
-            let s2 = s1 + 0.022 + r_gap * 4.0 + 0.018;
-            draw_section_header(ix, s2, iw, "СИМУЛЯЦИЯ РАЗРЯДКИ И ВРЕМЕНИ");
+            let s2 = s1 + 0.020 + r_gap * 4.0 + 0.012;
+            draw_section_header(ix, s2, iw, tr(lang, "СИМУЛЯЦИЯ И ОТЛАДКА", "SIMULATION & DEBUG TOOLS"));
             draw_menu_row(
                 ix,
-                s2 + 0.022,
+                s2 + 0.020,
                 iw,
                 r_h,
                 rt.cursor == 4,
-                "Тест разрядки (←/→ пресет)",
-                RowRight::Action(RELEASE_PRESETS[rt.debug_rel_idx].1),
+                tr(lang, "Тест разрядки (←/→ пресет)", "Test release (←/→ preset)"),
+                RowRight::Action(release_presets(lang)[rt.debug_rel_idx].1),
+                lang,
             );
             draw_menu_row(
                 ix,
-                s2 + 0.022 + r_gap,
+                s2 + 0.020 + r_gap,
                 iw,
                 r_h,
                 rt.cursor == 5,
-                "Перемотать время (←/→ шаг)",
-                RowRight::Action(TIME_PRESETS[rt.debug_time_idx].1),
+                tr(lang, "Перемотать время (←/→ шаг)", "Fast-forward time (←/→ step)"),
+                RowRight::Action(time_presets(lang)[rt.debug_time_idx].1),
+                lang,
+            );
+            draw_menu_row(
+                ix,
+                s2 + 0.020 + r_gap * 2.0,
+                iw,
+                r_h,
+                rt.cursor == 6,
+                tr(lang, "Метки NPC над головой (дебаг)", "NPC overhead markers (debug)"),
+                RowRight::Toggle(core.engine.config.npc_overhead_debug),
+                lang,
+            );
+            draw_menu_row(
+                ix,
+                s2 + 0.020 + r_gap * 3.0,
+                iw,
+                r_h,
+                rt.cursor == 7,
+                tr(lang, "Пауза адреналина (тест)", "Adrenaline pause (test)"),
+                RowRight::Toggle(st.adrenaline_active),
+                lang,
             );
         }
 
@@ -1787,10 +2149,13 @@ pub(crate) fn render_menu(rt: &Runtime, clock: &str) {
             let max_scroll = total.saturating_sub(visible);
             let scroll = rt.log_scroll.min(max_scroll);
             let header = if total == 0 {
-                "ЖУРНАЛ СОБЫТИЙ (ПУСТ)".to_string()
+                tr(lang, "ЖУРНАЛ СОБЫТИЙ (ПУСТ)", "EVENT LOG (EMPTY)").to_string()
             } else {
                 let end = (scroll + visible).min(total);
-                format!("ЖУРНАЛ СОБЫТИЙ ({}–{} ИЗ {})", scroll + 1, end, total)
+                match lang {
+                    Language::Ru => format!("ЖУРНАЛ СОБЫТИЙ ({}–{} ИЗ {})", scroll + 1, end, total),
+                    Language::En => format!("EVENT LOG ({}–{} OF {})", scroll + 1, end, total),
+                }
             };
             draw_section_header(ix, cy, iw, &header);
 
@@ -1798,7 +2163,15 @@ pub(crate) fn render_menu(rt: &Runtime, clock: &str) {
             let lh = (y + h - 0.104) - ly;
             draw_panel(ix, ly, iw, lh, 0.008, COL_CARD_ALT, COL_BORDER_SOFT);
             if total == 0 {
-                text_f("Пока событий нет", ix + iw * 0.5, ly + lh * 0.45, 0.013, COL_TEXT_MUTED, 1, FONT_LIGHT);
+                text_f(
+                    tr(lang, "Пока событий нет", "No events yet"),
+                    ix + iw * 0.5,
+                    ly + lh * 0.45,
+                    0.013,
+                    COL_TEXT_MUTED,
+                    1,
+                    FONT_LIGHT,
+                );
             } else {
                 unsafe { sys::clipBegin(ix + 0.004, ly + 0.004, iw - 0.008, lh - 0.008) };
                 for (i, line) in rt.events_log.iter().skip(scroll).take(visible).enumerate() {
@@ -1818,15 +2191,85 @@ pub(crate) fn render_menu(rt: &Runtime, clock: &str) {
                 grad(ix + iw - 0.005, thumb_y, 0.0024, thumb_h, COL_ACCENT, COL_ACCENT_2, false, 0.001);
             }
         }
+
+        MenuTab::Language => {
+            draw_section_header(ix, cy, iw, tr(lang, "ЯЗЫК ИНТЕРФЕЙСА / INTERFACE LANGUAGE", "INTERFACE LANGUAGE / ЯЗЫК ИНТЕРФЕЙСА"));
+            let r_h = 0.044;
+            let r_gap = 0.052;
+            let is_ru = lang == Language::Ru;
+            let is_en = lang == Language::En;
+            draw_menu_row(
+                ix,
+                cy + 0.024,
+                iw,
+                r_h,
+                rt.cursor == 0,
+                "Русский (RU)",
+                RowRight::Toggle(is_ru),
+                lang,
+            );
+            draw_menu_row(
+                ix,
+                cy + 0.024 + r_gap,
+                iw,
+                r_h,
+                rt.cursor == 1,
+                "English (EN)",
+                RowRight::Toggle(is_en),
+                lang,
+            );
+
+            let card_i_y = cy + 0.024 + r_gap * 2.0 + 0.020;
+            draw_panel(ix, card_i_y, iw, 0.096, 0.008, COL_CARD_ALT, COL_BORDER_SOFT);
+            text_f(
+                tr(lang, "Мгновенное переключение", "Instant Switch"),
+                ix + 0.014,
+                card_i_y + 0.014,
+                0.0135,
+                COL_INFO,
+                0,
+                FONT_HEAD,
+            );
+            text_f(
+                tr(
+                    lang,
+                    "Переводит меню, HUD, подсказки, уведомления и метки NPC.",
+                    "Translates all menu tabs, HUD, hints, notifications and NPC tags.",
+                ),
+                ix + 0.014,
+                card_i_y + 0.040,
+                0.0118,
+                COL_TEXT_DIM,
+                0,
+                FONT_UI,
+            );
+            text_f(
+                tr(
+                    lang,
+                    "Выбор автоматически сохраняется в mods\\PulseArousal.ini ([General] language).",
+                    "Your choice is automatically saved to mods\\PulseArousal.ini ([General] language).",
+                ),
+                ix + 0.014,
+                card_i_y + 0.062,
+                0.0115,
+                COL_TEXT_MUTED,
+                0,
+                FONT_LIGHT,
+            );
+        }
     });
 
     // 5. Подсказка выбранного пункта + компактный подвал
     let hint_y = y + h - 0.072;
     draw_panel(ix, hint_y, iw, 0.032, 0.006, 0x111624CC, COL_BORDER_SOFT);
-    text_f(row_hint(rt), ix + 0.010, hint_y + 0.009, 0.0112, COL_TEXT_DIM, 0, FONT_LIGHT);
+    text_f(row_hint(rt, lang), ix + 0.010, hint_y + 0.009, 0.0112, COL_TEXT_DIM, 0, FONT_LIGHT);
 
     text_f(
-        "Q/E · PgUp/PgDn: вкладки   |   ↑/↓: выбор   |   ←/→: значение   |   Enter: действие   |   Esc: закрыть",
+        tr(
+            lang,
+            "Q/E · PgUp/PgDn: вкладки   |   ↑/↓: выбор   |   ←/→: значение   |   Enter: действие   |   Esc: закрыть",
+            "Q/E · PgUp/PgDn: tabs   |   ↑/↓: select   |   ←/→: adjust   |   Enter: action   |   Esc: close",
+        ),
         x + w * 0.5,
         y + h - 0.028,
         0.0112,
