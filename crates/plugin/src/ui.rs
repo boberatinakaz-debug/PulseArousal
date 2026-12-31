@@ -82,18 +82,16 @@ pub(crate) enum MenuTab {
     Npc = 3,
     Debug = 4,
     Log = 5,
-    Language = 6,
 }
 
 impl MenuTab {
-    pub(crate) const ALL: [MenuTab; 7] = [
+    pub(crate) const ALL: [MenuTab; 6] = [
         MenuTab::Overview,
         MenuTab::Heroes,
         MenuTab::Settings,
         MenuTab::Npc,
         MenuTab::Debug,
         MenuTab::Log,
-        MenuTab::Language,
     ];
 
     pub(crate) fn title(self, lang: Language) -> &'static str {
@@ -109,8 +107,6 @@ impl MenuTab {
             (MenuTab::Debug, Language::En) => "Debug",
             (MenuTab::Log, Language::Ru) => "Лог",
             (MenuTab::Log, Language::En) => "Log",
-            (MenuTab::Language, Language::Ru) => "Язык",
-            (MenuTab::Language, Language::En) => "Language",
         }
     }
 
@@ -132,14 +128,13 @@ pub(crate) fn tab_item_count(rt: &Runtime) -> usize {
                 0 => 7,
                 1 => 6,
                 2 => 6,
-                _ => 3,
+                _ => 4,
             };
             1 + items
         }
         MenuTab::Npc => 9,
         MenuTab::Debug => 8,
         MenuTab::Log => 1,
-        MenuTab::Language => 2,
     }
 }
 
@@ -475,10 +470,15 @@ fn row_hint(rt: &Runtime, lang: Language) -> &'static str {
                 _ => match i {
                     0 => tr(
                         lang,
+                        "Язык интерфейса: Русский или English. Стрелки ←/→ или Enter для переключения.",
+                        "Interface language: Russian or English. Left/Right arrows or Enter to toggle.",
+                    ),
+                    1 => tr(
+                        lang,
                         "Нажмите Enter и любую клавишу на клавиатуре (Esc — отмена).",
                         "Press Enter then any key to bind menu toggle (Esc to cancel).",
                     ),
-                    1 => tr(
+                    2 => tr(
                         lang,
                         "Нажмите Enter и выберите новую клавишу подката к NPC (Esc — отмена).",
                         "Press Enter then choose a new NPC approach key (Esc to cancel).",
@@ -580,11 +580,6 @@ fn row_hint(rt: &Runtime, lang: Language) -> &'static str {
             lang,
             "↑/↓ — прокрутка журнала событий (хранится до 60 записей). Enter — очистить.",
             "↑/↓ — scroll event log (up to 60 entries). Enter — clear.",
-        ),
-        MenuTab::Language => tr(
-            lang,
-            "Нажмите Enter или ←/→ для мгновенного переключения языка интерфейса (сохраняется в .ini).",
-            "Press Enter or ←/→ to switch interface language immediately (auto-saved to .ini).",
         ),
     }
 }
@@ -755,9 +750,24 @@ pub(crate) fn apply_menu_action(
                     _ => {}
                 },
                 _ => match item {
-                    0 if is_enter => rt.waiting_rebind_target = 1,
-                    1 if is_enter => rt.waiting_rebind_target = 2,
-                    2 if is_enter => {
+                    0 if is_enter || dir != 0.0 => {
+                        cfg.language = match cfg.language {
+                            Language::Ru => Language::En,
+                            Language::En => Language::Ru,
+                        };
+                        changed = true;
+                        notify_msg = Some(
+                            match cfg.language {
+                                Language::Ru => "Язык интерфейса: Русский",
+                                Language::En => "Interface language: English",
+                            }
+                            .to_string(),
+                        );
+                        logs.push(format!("Language -> {:?}", cfg.language));
+                    }
+                    1 if is_enter => rt.waiting_rebind_target = 1,
+                    2 if is_enter => rt.waiting_rebind_target = 2,
+                    3 if is_enter => {
                         changed = true;
                         notify_msg = Some(
                             tr(
@@ -907,32 +917,6 @@ pub(crate) fn apply_menu_action(
             if is_enter {
                 rt.events_log.clear();
                 rt.log_scroll = 0;
-            }
-        }
-        MenuTab::Language => {
-            if is_enter || dir != 0.0 {
-                let next_lang = if !is_enter {
-                    match core.engine.config.language {
-                        Language::Ru => Language::En,
-                        Language::En => Language::Ru,
-                    }
-                } else if idx == 0 {
-                    Language::Ru
-                } else {
-                    Language::En
-                };
-                if core.engine.config.language != next_lang {
-                    core.engine.config.language = next_lang;
-                    save_config(&rt.ini_path, &core.engine.config);
-                    notify_msg = Some(
-                        match next_lang {
-                            Language::Ru => "Язык интерфейса: Русский",
-                            Language::En => "Interface language: English",
-                        }
-                        .to_string(),
-                    );
-                    logs.push(format!("Language -> {:?}", next_lang));
-                }
             }
         }
     });
@@ -1943,12 +1927,17 @@ pub(crate) fn render_menu(rt: &Runtime, clock: &str) {
                     );
                 }
                 _ => {
+                    let lang_s = match cfg.language {
+                        Language::Ru => "Русский (RU)",
+                        Language::En => "English (EN)",
+                    };
+                    draw_menu_row(ix, base, iw, r_h, rt.cursor == 1, tr(lang, "Язык интерфейса", "Interface language"), RowRight::Text(lang_s, COL_OK), lang);
                     let wait_txt = tr(lang, "НАЖМИТЕ КЛАВИШУ... (Esc)", "PRESS ANY KEY... (Esc)");
                     let menu_kv = if rt.waiting_rebind_target == 1 { wait_txt.to_string() } else { key_name(cfg.menu_vk) };
                     let app_kv = if rt.waiting_rebind_target == 2 { wait_txt.to_string() } else { key_name(cfg.approach_vk) };
-                    draw_menu_row(ix, base, iw, r_h, rt.cursor == 1, tr(lang, "Клавиша открытия меню", "Menu toggle key"), RowRight::Action(&menu_kv), lang);
-                    draw_menu_row(ix, base + r_gap, iw, r_h, rt.cursor == 2, tr(lang, "Клавиша подката к NPC", "NPC approach key"), RowRight::Action(&app_kv), lang);
-                    draw_menu_row(ix, base + r_gap * 2.0, iw, r_h, rt.cursor == 3, tr(lang, "Сохранить PulseArousal.ini сейчас", "Save PulseArousal.ini now"), RowRight::Action(tr(lang, "СОХРАНИТЬ", "SAVE")), lang);
+                    draw_menu_row(ix, base + r_gap, iw, r_h, rt.cursor == 2, tr(lang, "Клавиша открытия меню", "Menu toggle key"), RowRight::Action(&menu_kv), lang);
+                    draw_menu_row(ix, base + r_gap * 2.0, iw, r_h, rt.cursor == 3, tr(lang, "Клавиша подката к NPC", "NPC approach key"), RowRight::Action(&app_kv), lang);
+                    draw_menu_row(ix, base + r_gap * 3.0, iw, r_h, rt.cursor == 4, tr(lang, "Сохранить PulseArousal.ini сейчас", "Save PulseArousal.ini now"), RowRight::Action(tr(lang, "СОХРАНИТЬ", "SAVE")), lang);
                 }
             }
 
@@ -2190,72 +2179,6 @@ pub(crate) fn render_menu(rt: &Runtime, clock: &str) {
                 rect(ix + iw - 0.005, ly + 0.008, 0.0024, bar_h, 0xFFFFFF12);
                 grad(ix + iw - 0.005, thumb_y, 0.0024, thumb_h, COL_ACCENT, COL_ACCENT_2, false, 0.001);
             }
-        }
-
-        MenuTab::Language => {
-            draw_section_header(ix, cy, iw, tr(lang, "ЯЗЫК ИНТЕРФЕЙСА / INTERFACE LANGUAGE", "INTERFACE LANGUAGE / ЯЗЫК ИНТЕРФЕЙСА"));
-            let r_h = 0.044;
-            let r_gap = 0.052;
-            let is_ru = lang == Language::Ru;
-            let is_en = lang == Language::En;
-            draw_menu_row(
-                ix,
-                cy + 0.024,
-                iw,
-                r_h,
-                rt.cursor == 0,
-                "Русский (RU)",
-                RowRight::Toggle(is_ru),
-                lang,
-            );
-            draw_menu_row(
-                ix,
-                cy + 0.024 + r_gap,
-                iw,
-                r_h,
-                rt.cursor == 1,
-                "English (EN)",
-                RowRight::Toggle(is_en),
-                lang,
-            );
-
-            let card_i_y = cy + 0.024 + r_gap * 2.0 + 0.020;
-            draw_panel(ix, card_i_y, iw, 0.096, 0.008, COL_CARD_ALT, COL_BORDER_SOFT);
-            text_f(
-                tr(lang, "Мгновенное переключение", "Instant Switch"),
-                ix + 0.014,
-                card_i_y + 0.014,
-                0.0135,
-                COL_INFO,
-                0,
-                FONT_HEAD,
-            );
-            text_f(
-                tr(
-                    lang,
-                    "Переводит меню, HUD, подсказки, уведомления и метки NPC.",
-                    "Translates all menu tabs, HUD, hints, notifications and NPC tags.",
-                ),
-                ix + 0.014,
-                card_i_y + 0.040,
-                0.0118,
-                COL_TEXT_DIM,
-                0,
-                FONT_UI,
-            );
-            text_f(
-                tr(
-                    lang,
-                    "Выбор автоматически сохраняется в mods\\PulseArousal.ini ([General] language).",
-                    "Your choice is automatically saved to mods\\PulseArousal.ini ([General] language).",
-                ),
-                ix + 0.014,
-                card_i_y + 0.062,
-                0.0115,
-                COL_TEXT_MUTED,
-                0,
-                FONT_LIGHT,
-            );
         }
     });
 

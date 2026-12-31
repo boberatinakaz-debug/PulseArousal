@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use crate::types::{DisplayMode, HeroId, IdleMode};
+use crate::types::{DisplayMode, HeroId, IdleMode, Language};
 
 #[derive(Clone, Debug)]
 pub struct HeroProfile {
@@ -65,6 +65,7 @@ pub struct Config {
     pub npc_flirt_enabled: bool,
     pub hero_hud_show_percent: bool,
     pub auto_exit_scene_on_limit: bool,
+    pub language: Language,
     pub lucia: HeroProfile,
     pub jason: HeroProfile,
     pub clothing_overrides: HashMap<String, f32>,
@@ -137,6 +138,7 @@ impl Default for Config {
             npc_flirt_enabled: true,
             hero_hud_show_percent: true,
             auto_exit_scene_on_limit: true,
+            language: Language::Ru,
             lucia,
             jason,
             clothing_overrides,

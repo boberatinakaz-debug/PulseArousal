@@ -15,7 +15,7 @@ use public_api::{with_core, with_core_mut};
 use ui::{apply_menu_action, render_hud, render_menu, tab_item_count, MenuTab};
 use pulse_core::{
     ActorKey, ActorMeta, AgeGroup, ArousalEngine, ArousalEvent, ClothingSlots, Config, DisplayMode, HeroId,
-    IdleMode, NpcObservation, Sex, Stage, WorldContext, ZoneKind,
+    IdleMode, Language, NpcObservation, Sex, Stage, WorldContext, ZoneKind,
 };
 use vicehook::{natives, sys, Entity, Vector3, BOOL, HMODULE};
 
@@ -628,6 +628,14 @@ fn load_config(path: &str) -> Config {
     if let Ok(v) = ini_get(path, "Gameplay", "auto_exit_scene_on_limit", "true").parse::<bool>() {
         cfg.auto_exit_scene_on_limit = v;
     }
+    cfg.language = match ini_get(path, "General", "language", "ru")
+        .trim()
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "en" | "english" => Language::En,
+        _ => Language::Ru,
+    };
     let app_vk_s = ini_get(path, "Keys", "approach_vk", "0x4A");
     let parsed_app_vk = if let Some(hex) = app_vk_s.strip_prefix("0x").or_else(|| app_vk_s.strip_prefix("0X")) {
         u32::from_str_radix(hex, 16).ok()
@@ -697,6 +705,15 @@ pub(crate) fn save_config(path: &str, cfg: &Config) {
     ini_set(path, "Gameplay", "npc_flirt_enabled", &cfg.npc_flirt_enabled.to_string());
     ini_set(path, "HUD", "hero_show_percent", &cfg.hero_hud_show_percent.to_string());
     ini_set(path, "Gameplay", "auto_exit_scene_on_limit", &cfg.auto_exit_scene_on_limit.to_string());
+    ini_set(
+        path,
+        "General",
+        "language",
+        match cfg.language {
+            Language::Ru => "ru",
+            Language::En => "en",
+        },
+    );
 
     for (sec, prof) in [("Lucia", &cfg.lucia), ("Jason", &cfg.jason)] {
         ini_set(path, sec, "endurance_mult", &format!("{:.2}", prof.endurance_mult));
@@ -724,11 +741,18 @@ fn display_to_str(m: DisplayMode) -> &'static str {
     }
 }
 
-pub(crate) fn display_label_ru(m: DisplayMode) -> &'static str {
-    match m {
-        DisplayMode::Always => "Всегда вкл",
-        DisplayMode::Off => "Выкл",
-        DisplayMode::Dynamic => "Динамический",
+pub(crate) fn current_lang() -> Language {
+    with_core(|c| c.engine.config.language).unwrap_or(Language::Ru)
+}
+
+pub(crate) fn display_label(m: DisplayMode, lang: Language) -> &'static str {
+    match (m, lang) {
+        (DisplayMode::Always, Language::Ru) => "Всегда вкл",
+        (DisplayMode::Always, Language::En) => "Always On",
+        (DisplayMode::Off, Language::Ru) => "Выкл",
+        (DisplayMode::Off, Language::En) => "Off",
+        (DisplayMode::Dynamic, Language::Ru) => "Динамический",
+        (DisplayMode::Dynamic, Language::En) => "Dynamic",
     }
 }
 
@@ -740,10 +764,13 @@ pub(crate) fn cycle_display(m: DisplayMode) -> DisplayMode {
     }
 }
 
-pub(crate) fn zone_label_opt(z: Option<ZoneKind>) -> &'static str {
+pub(crate) fn zone_label_opt(z: Option<ZoneKind>, lang: Language) -> &'static str {
     match z {
-        None => "Авто",
-        Some(k) => k.label_ru(),
+        None => match lang {
+            Language::Ru => "Авто",
+            Language::En => "Auto",
+        },
+        Some(k) => k.label(lang),
     }
 }
 
@@ -1178,25 +1205,31 @@ fn tick_held_npc(rt: &mut Runtime, player: Entity, real_sec: f64, clock: &str) {
     }
 }
 
-pub(crate) fn hero_name(h: HeroId) -> &'static str {
-    match h {
-        HeroId::Lucia => "Люсия",
-        HeroId::Jason => "Джейсон",
+pub(crate) fn hero_name(h: HeroId, lang: Language) -> &'static str {
+    match (h, lang) {
+        (HeroId::Lucia, Language::Ru) => "Люсия",
+        (HeroId::Lucia, Language::En) => "Lucia",
+        (HeroId::Jason, Language::Ru) => "Джейсон",
+        (HeroId::Jason, Language::En) => "Jason",
     }
 }
 
-pub(crate) fn other_hero_name(h: HeroId) -> &'static str {
-    match h {
-        HeroId::Lucia => "Джейсону",
-        HeroId::Jason => "Люсии",
+pub(crate) fn other_hero_name(h: HeroId, lang: Language) -> &'static str {
+    match (h, lang) {
+        (HeroId::Lucia, Language::Ru) => "Джейсону",
+        (HeroId::Lucia, Language::En) => "Jason",
+        (HeroId::Jason, Language::Ru) => "Люсии",
+        (HeroId::Jason, Language::En) => "Lucia",
     }
 }
 
-pub(crate) fn sex_label(s: Sex) -> &'static str {
-    match s {
-        Sex::Female => "Ж",
-        Sex::Male => "М",
-        Sex::Other => "?",
+pub(crate) fn sex_label(s: Sex, lang: Language) -> &'static str {
+    match (s, lang) {
+        (Sex::Female, Language::Ru) => "Ж",
+        (Sex::Female, Language::En) => "F",
+        (Sex::Male, Language::Ru) => "М",
+        (Sex::Male, Language::En) => "M",
+        (Sex::Other, _) => "?",
     }
 }
 
@@ -1271,7 +1304,7 @@ pub(crate) fn spawn_aroused_npc(
     rt.flirt_cooldowns.remove(&key);
     rt.last_scan_sec = -10.0;
     rt.last_initiative_scan_sec = -5.0;
-    push_log(rt, clock, format!("Спавн возбуждённого NPC: {label} ({}, {arousal:.0}%)", sex_label(sex)));
+    push_log(rt, clock, format!("Спавн возбуждённого NPC: {label} ({}, {arousal:.0}%)", sex_label(sex, current_lang())));
     notify(&format!("Заспавнен {label} ({arousal:.0}%)"));
     Some(ent)
 }
@@ -1415,7 +1448,7 @@ fn handle_key(rt: &mut Runtime, vk: u32, clock: &str, now_game_min: f64, real_se
         let call_arousal = with_core(|c| c.engine.get_state(hk).map(|s| s.arousal).unwrap_or(0.0)).unwrap_or(0.0);
         if call_arousal >= 75.0 && (now_game_min - rt.last_partner_call_min) >= (partner_cd_h as f64 * 60.0) {
             rt.last_partner_call_min = now_game_min;
-            let other = other_hero_name(rt.active_hero);
+            let other = other_hero_name(rt.active_hero, current_lang());
             notify(&format!("Звонок {other}..."));
             push_log(rt, clock, format!("Звонок {other} на пике возбуждения"));
             emit_event("pulse:partner_call", &format!(r#"{{"caller":"{:?}","arousal":{:.1}}}"#, rt.active_hero, call_arousal));
@@ -1486,7 +1519,7 @@ fn handle_key(rt: &mut Runtime, vk: u32, clock: &str, now_game_min: f64, real_se
                         return;
                     }
                 }
-                let sex_s = sex_label(rt.focus_npc.sex);
+                let sex_s = sex_label(rt.focus_npc.sex, current_lang());
                 let Some(chance) = with_core(|c| c.engine.evaluate_approach_chance(rt.active_hero, nk, rt.last_zone)).flatten() else {
                     let msg = "Сейчас не до подкатов (бой/розыск)".to_string();
                     notify(&msg);
@@ -1771,7 +1804,7 @@ fn cancel_approaching_npc(
         release_ped_control(app.entity);
     }
     if let Some(r) = reason {
-        push_log(rt, clock, format!("Подход NPC ({}) отменён: {r}", sex_label(app.sex)));
+        push_log(rt, clock, format!("Подход NPC ({}) отменён: {r}", sex_label(app.sex, current_lang())));
     }
 }
 
@@ -1820,7 +1853,7 @@ fn start_initiative_spark(
 
     let msg = format!(
         "Инициатива NPC! Подошёл к вам ({}, {:.0}% -> {:.0}%)",
-        sex_label(npc_sex),
+        sex_label(npc_sex, current_lang()),
         npc_arousal,
         hero_arousal
     );
@@ -2015,7 +2048,7 @@ fn tick_approaching_npc(
     push_log(
         rt,
         clock,
-        format!("NPC ({}, {:.0}%) заметил вас ({:.1}м) и идёт к вам...", sex_label(sex), na, d),
+        format!("NPC ({}, {:.0}%) заметил вас ({:.1}м) и идёт к вам...", sex_label(sex, current_lang()), na, d),
     );
 }
 
@@ -2047,10 +2080,11 @@ fn finish_npc_flirt(
         release_ped_control(fl.ent_b);
     }
     if let Some(r) = reason {
+        let l = current_lang();
         push_log(
             rt,
             clock,
-            format!("Флирт NPC ({}+{}): {}", sex_label(fl.sex_a), sex_label(fl.sex_b), r),
+            format!("Флирт NPC ({}+{}): {}", sex_label(fl.sex_a, l), sex_label(fl.sex_b, l), r),
         );
     }
 }
@@ -2155,10 +2189,11 @@ fn tick_npc_flirt(
                         f.last_task_sec = real_sec;
                         f.last_aura_sec = real_sec;
                     }
+                    let l = current_lang();
                     push_log(
                         rt,
                         clock,
-                        format!("NPC ({}+{}) начали флиртовать ({:.0}с)", sex_label(sex_a), sex_label(sex_b), dur),
+                        format!("NPC ({}+{}) начали флиртовать ({:.0}с)", sex_label(sex_a, l), sex_label(sex_b, l), dur),
                     );
                     return;
                 }
@@ -2367,9 +2402,9 @@ fn tick_npc_flirt(
         clock,
         format!(
             "Флирт NPC: {} ({:.0}%) идёт к {} ({:.0}%)",
-            sex_label(sex_a),
+            sex_label(sex_a, current_lang()),
             a_ar.max(b_ar),
-            sex_label(sex_b),
+            sex_label(sex_b, current_lang()),
             a_ar.min(b_ar)
         ),
     );
@@ -2475,7 +2510,7 @@ fn check_mutual_spark(rt: &mut Runtime, player: Entity, clock: &str, real_sec: f
 
     let msg = format!(
         "Искра! Взаимный интерес ({}, {:.0}% <-> {:.0}%)",
-        sex_label(npc_sex),
+        sex_label(npc_sex, current_lang()),
         hero_arousal,
         npc_arousal
     );
@@ -3283,7 +3318,7 @@ fn plugin_main() {
                 });
                 rt.active_hero = detected_hero;
                 rt.ui_hero_edit = detected_hero;
-                push_log(&mut rt, &clock, format!("Герой -> {} (dt пересчитан)", hero_name(detected_hero)));
+                push_log(&mut rt, &clock, format!("Герой -> {} (dt пересчитан)", hero_name(detected_hero, current_lang())));
             }
 
             let interior = natives::INTERIOR::GET_INTERIOR_FROM_ENTITY(player);

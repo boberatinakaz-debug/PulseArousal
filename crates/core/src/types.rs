@@ -1,4 +1,11 @@
-﻿#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
+pub enum Language {
+    #[default]
+    Ru,
+    En,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum HeroId {
     Lucia,
     Jason,
@@ -22,11 +29,18 @@ pub enum AgeGroup {
 
 impl AgeGroup {
     pub fn label_ru(self) -> &'static str {
-        match self {
-            Self::Young => "Молодой",
-            Self::Middle => "Средний",
-            Self::Older => "Пожилой",
-            Self::Unknown => "?",
+        self.label(Language::Ru)
+    }
+
+    pub fn label(self, lang: Language) -> &'static str {
+        match (self, lang) {
+            (Self::Young, Language::Ru) => "Молодой",
+            (Self::Young, Language::En) => "Young",
+            (Self::Middle, Language::Ru) => "Средний",
+            (Self::Middle, Language::En) => "Middle",
+            (Self::Older, Language::Ru) => "Пожилой",
+            (Self::Older, Language::En) => "Elderly",
+            (Self::Unknown, _) => "?",
         }
     }
 
@@ -127,12 +141,21 @@ impl Stage {
     }
 
     pub fn label_ru(self) -> &'static str {
-        match self {
-            Self::Calm => "Спокоен",
-            Self::Warm => "Интерес",
-            Self::Aroused => "Возбуждён",
-            Self::Hot => "Горячий",
-            Self::Peak => "На пределе",
+        self.label(Language::Ru)
+    }
+
+    pub fn label(self, lang: Language) -> &'static str {
+        match (self, lang) {
+            (Self::Calm, Language::Ru) => "Спокоен",
+            (Self::Calm, Language::En) => "Calm",
+            (Self::Warm, Language::Ru) => "Интерес",
+            (Self::Warm, Language::En) => "Warm",
+            (Self::Aroused, Language::Ru) => "Возбуждён",
+            (Self::Aroused, Language::En) => "Aroused",
+            (Self::Hot, Language::Ru) => "Горячий",
+            (Self::Hot, Language::En) => "Hot",
+            (Self::Peak, Language::Ru) => "На пределе",
+            (Self::Peak, Language::En) => "Peak",
         }
     }
 }
@@ -148,12 +171,21 @@ pub enum ZoneKind {
 
 impl ZoneKind {
     pub fn label_ru(self) -> &'static str {
-        match self {
-            Self::Beach => "Пляж / бассейн",
-            Self::Club => "Клуб / бар",
-            Self::Street => "Улица",
-            Self::Downtown => "Деловой центр",
-            Self::Private => "Приват",
+        self.label(Language::Ru)
+    }
+
+    pub fn label(self, lang: Language) -> &'static str {
+        match (self, lang) {
+            (Self::Beach, Language::Ru) => "Пляж / бассейн",
+            (Self::Beach, Language::En) => "Beach / Pool",
+            (Self::Club, Language::Ru) => "Клуб / бар",
+            (Self::Club, Language::En) => "Club / Bar",
+            (Self::Street, Language::Ru) => "Улица",
+            (Self::Street, Language::En) => "Street",
+            (Self::Downtown, Language::Ru) => "Деловой центр",
+            (Self::Downtown, Language::En) => "Downtown",
+            (Self::Private, Language::Ru) => "Приват",
+            (Self::Private, Language::En) => "Private",
         }
     }
 }
@@ -185,15 +217,26 @@ pub enum ImpulseSource {
 
 impl ImpulseSource {
     pub fn label_ru(self) -> &'static str {
-        match self {
-            Self::Time => "Время (либидо)",
-            Self::Env => "Локация / час",
-            Self::ExposureNearbyMale => "Одежда рядом (М)",
-            Self::ExposureNearbyFemale => "Одежда рядом (Ж)",
-            Self::AdrenalinePause => "Адреналин (пауза)",
-            Self::Afterglow => "Afterglow",
-            Self::Intoxication => "Алкоголь / опьянение",
-            Self::External => "Внешний мод",
+        self.label(Language::Ru)
+    }
+
+    pub fn label(self, lang: Language) -> &'static str {
+        match (self, lang) {
+            (Self::Time, Language::Ru) => "Время (либидо)",
+            (Self::Time, Language::En) => "Time (libido)",
+            (Self::Env, Language::Ru) => "Локация / час",
+            (Self::Env, Language::En) => "Location / hr",
+            (Self::ExposureNearbyMale, Language::Ru) => "Одежда рядом (М)",
+            (Self::ExposureNearbyMale, Language::En) => "Outfits nearby (M)",
+            (Self::ExposureNearbyFemale, Language::Ru) => "Одежда рядом (Ж)",
+            (Self::ExposureNearbyFemale, Language::En) => "Outfits nearby (F)",
+            (Self::AdrenalinePause, Language::Ru) => "Адреналин (пауза)",
+            (Self::AdrenalinePause, Language::En) => "Adrenaline (pause)",
+            (Self::Afterglow, _) => "Afterglow",
+            (Self::Intoxication, Language::Ru) => "Алкоголь / опьянение",
+            (Self::Intoxication, Language::En) => "Intoxication",
+            (Self::External, Language::Ru) => "Внешний мод",
+            (Self::External, Language::En) => "External mod",
         }
     }
 }
